@@ -19,8 +19,12 @@ waits in a queue, through longrun, in one call:
 
     /Users/ianh/dev/contraptions/longrun/longrun.py run 'COMMAND'
 
-The call blocks until the command ends. A hook gives it the longest timeout Claude Code allows, so do not set 
-`timeout` yourself, and do not poll, sleep or read the log while it runs.
+Set `timeout: 2147483647`, the longest timeout Claude Code allows, on that Bash call and on every 
+`.../longrun.py wait` and `.../longrun.py stop` call, unless it sets `run_in_background`. The call then blocks until 
+the command ends. Do not poll, sleep or read the log while it runs.
+
+A hook adds that timeout to a longrun call that lacks it. When a hook changes a call, auto mode refuses later calls 
+in the same response that are not read-only, with a message that it "gave no verdict".
 
 When the command ends, longrun prints its exit status, how long it took, the log's path, and the part of the log 
 that matters, numbered as in the log: the test runner's summary when longrun recognises it, and otherwise the last 
@@ -74,8 +78,9 @@ while the command runs. If you would end your turn right after launching it, blo
 in the background, you will be notified when it ends or stalls, and its output is the same short report.
 
 In a subagent, always block. Claude Code moves a subagent's call to the background after a few minutes, whatever 
-its timeout, unless the call starts with `sleep`, so the hook starts a subagent's longrun call with `sleep 0;`. Do 
-not end your turn, read the log, or sleep while a run is going.
+its timeout, unless the call starts with `sleep`, so the hook starts a subagent's longrun call with `sleep 0;`, 
+and also adds the subagent's ID to it. Because the hook changes the call whatever its timeout, make a longrun call 
+the last call in its response. Do not end your turn, read the log, or sleep while a run is going.
 
 ### No pipes with longrun
 
@@ -185,4 +190,4 @@ affected by it (they will see the old directory).
 
 ## Versioning
 
-When you first read this file, tell the user: Read 🐚 16.
+When you first read this file, tell the user: Read 🐚 17.

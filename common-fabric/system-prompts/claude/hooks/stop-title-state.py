@@ -25,9 +25,9 @@ CLAUDE_DIR = os.environ.get("CLAUDE_CONFIG_DIR",
                             os.path.expanduser("~/.claude"))
 
 # The list of worktrees that opens a title, with its colon. Worktree
-# identifiers are letters, digits, and hyphens, where letters include
+# identifiers are letters, digits, hyphens, and dots, where letters include
 # non-ASCII ones such as "ω" and "ℂ", so a list never contains an emoji.
-TITLE_WORKTREES = re.compile(r"(?:[\w\s,#-]*:\s*)?")
+TITLE_WORKTREES = re.compile(r"(?:[\w\s,#.-]*:\s*)?")
 
 # The variation selector that asks for an emoji to be drawn in color. Some
 # emoji are written both with it and without it.

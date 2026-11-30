@@ -118,10 +118,10 @@ def identifier_pattern(family):
 
 
 # A title that opens with a list of worktrees, then a colon, then the rest of
-# the title. Worktree identifiers are letters, digits, and hyphens, where
+# the title. Worktree identifiers are letters, digits, hyphens, and dots, where
 # letters include non-ASCII ones such as "ω" and "ℂ", so a list never contains
 # an emoji.
-TITLE_HEAD = re.compile(r"([\w\s,#-]*):\s*\S")
+TITLE_HEAD = re.compile(r"([\w\s,#.-]*):\s*\S")
 
 # The instruction file every denial refers to.
 INSTRUCTIONS = os.path.join(CLAUDE_DIR, "starting-new-sessions.md")

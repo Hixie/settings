@@ -207,7 +207,7 @@ def build():
     commit past it, EK with uncommitted changes, and VA to VH and EZ, which
     are not repositories;
     cfs EM on origin's main and EJ; infra EP on a repository with no remote,
-    and E0; contraptions. Not on disk: cfs FG and EG."""
+    and E0; fbrc.social E0 and E1 on origin's main; contraptions. Not on disk: cfs FG and EG."""
     commonfabric = os.path.join(HOME, "dev", "commonfabric")
     repository(LABS, "upstream", ["EF", "1A", "2B", "EA", "EH", "EK", "EQ"])
     for code in ("EA", "EH"):
@@ -217,6 +217,7 @@ def build():
     write(os.path.join(LABS, "EK", "scratch.txt"), "uncommitted")
     repository(os.path.join(commonfabric, "cfs"), "origin", ["EM"])
     repository(os.path.join(commonfabric, "infra"), None, ["EP"])
+    repository(os.path.join(commonfabric, "fbrc.social"), "origin", ["E0", "E1"])
     for path in ("labs/VA", "labs/VB", "labs/V5", "labs/VC", "labs/VD", "labs/VE/src",
                  "labs/VF", "labs/VG", "labs/VH", "labs/EZ",
                  "cfs/EJ", "infra/E0", "../contraptions"):
@@ -256,6 +257,7 @@ def build():
         "busy": running(16, "🧱 Busy now", status="busy",
                         records=[user("go"), assistant("running", stop="tool_use")]),
         "unlisted": running(17, "📚 Android photos"),
+        "dotted": running(41, "fbrc.social-E0: 🧱 Move jobs"),
         "moved": desktop(18, "🧱 Moved away", cwd=os.path.join(HOME, "dev", "gone"),
                          lastActivityAt=idle, records=FINISHED),
         "long-tail": desktop(21, "🧱 Long tail", records=FINISHED + [
@@ -431,6 +433,17 @@ class Titles(unittest.TestCase):
         self.assertEqual(title.state, "📚")
         self.assertEqual(title.bases, [("cfs", "FG"), ("labs", "VB")])
         self.assertEqual(title.unrecognised, [])
+
+    def test_worktree_with_a_dot(self):
+        title = agent_sessions.parse_title(
+            "VA, fbrc.social-E0: 📚 (fbrc.social-E1) Move jobs")
+        self.assertEqual(title.worktrees, {("labs", "VA"), ("fbrc.social", "E0")})
+        self.assertEqual(title.state, "📚")
+        self.assertEqual(title.bases, [("fbrc.social", "E1")])
+        self.assertEqual(title.unrecognised, [])
+        title = agent_sessions.parse_title("VA, fbrc-social-E0: 🧱 Move jobs")
+        self.assertEqual(title.worktrees, {("labs", "VA")})
+        self.assertEqual(title.unrecognised, ["fbrc-social-E0"])
 
     def test_no_worktrees(self):
         title = agent_sessions.parse_title("⏸️ Owner attestation (draft)")
@@ -633,6 +646,10 @@ class Show(unittest.TestCase):
         self.assertEqual(ids("labs VB"), ids("VB"))
         self.assertEqual(ids("INFRAE0"), {IDS["infra-1"], IDS["infra-2"]})
         self.assertEqual(ids("ℂEJ"), {IDS["stacked-dangling"], "codex-open"})
+        for query in ("fbrc.social-E0", "fbrc.social E0",
+                      os.path.join(HOME, "dev", "commonfabric", "fbrc.social", "E0")):
+            self.assertEqual(ids(query), {IDS["dotted"]}, query)
+        self.assertEqual(ids("fbrc.social-E1"), set())
         self.assertEqual(ids(os.path.join(HOME, "dev", "contraptions")), {IDS["unguarded"]})
 
     def test_a_short_name_is_read_in_the_kind_given(self):
@@ -704,7 +721,7 @@ class Worktrees(unittest.TestCase):
     def test_claimed_worktrees(self):
         self.assertEqual(set(self.trees), {"VA", "VB", "V5", "VC", "VD", "VE", "VF", "VG",
                                            "VH", "VZ", "EQ", "1A", "ℂEJ", "ℂFG", "ℂEG",
-                                           "INFRAE0", "contraptions"})
+                                           "INFRAE0", "fbrc.social-E0", "contraptions"})
 
     def test_holders_are_the_gates(self):
         live = gate.live_sessions()
@@ -822,6 +839,8 @@ class Free(unittest.TestCase):
 
     def test_main_branch_of_origin_or_of_no_remote(self):
         self.assertEqual([row["worktree"] for row in run("free", "cfs")[0]], ["ℂEM"])
+        self.assertEqual([row["worktree"] for row in run("free", "fbrc.social")[0]],
+                         ["fbrc.social-E1"])
         self.assertEqual(text("free", "infra"), "no free infra worktrees\n")
         self.assertEqual([(row["worktree"], row["landed"])
                           for row in run("free", "infra", "--unlanded")[0]],

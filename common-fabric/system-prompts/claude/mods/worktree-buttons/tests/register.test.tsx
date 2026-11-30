@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, MockClock } from 'claude-code/testing'
-import type { On } from 'claude-code'
+import type { On, SessionContextBreakdown } from 'claude-code'
 
 const HOME = '/home/hixie'
 const CF = `${HOME}/dev/commonfabric`
@@ -65,6 +65,7 @@ type World = {
   // is answered only once the test moves this clock on by a millisecond.
   tableClock?: MockClock
   titleClock?: MockClock
+  breakdown?: SessionContextBreakdown
 }
 
 async function held(world: World) {
@@ -221,6 +222,10 @@ function host(on: On, world: World) {
     return { cwd: e.cwd }
   })
   on('session.attach', (_, e) => ({ clientId: e.clientId }))
+  // An engine with no figures for the context window, so the band has no gauge,
+  // unless the world has one.
+  on('session.usage', () => ({ value: { startedAt: 0, rateLimits: [], context: { window: 200_000, breakdown: world.breakdown } } }))
+  on('agent.list', () => ({ value: [] }))
   on('session.messages', () => {
     const tools = (text: string) => [
       { role: 'assistant' as const, text: '', toolUses: [{ tool_use_id: 'call', tool: 'Bash', input: { command: text }, text, result: text }] },
@@ -910,6 +915,43 @@ test('setting the session title shows the new worktrees', async ($, on) => {
   w.title = 'D0: 🧱 Work'
   await $.tool.call({ tool: 'mcp__ccd_session_mgmt__set_session_title', session_id: 'self', title: w.title })
   expect(await labels($, 'desktop')).toEqual({ buttons: ['D0: REVIEW'], texts: [] })
+})
+
+test('the gauge is beside the buttons, and stays while they are worked out', async ($, on) => {
+  const { w, clock, retitle, bands, unmount } = await spinnerSession($, on, 'D0: 🧱 Work')
+  w.breakdown = {
+    categories: [],
+    totalTokens: 50_000,
+    maxTokens: 200_000,
+    rawMaxTokens: 200_000,
+    autocompactSource: 'auto',
+    percentage: 25,
+    gridRows: [],
+    model: 'claude-opus-5-5',
+    memoryFiles: [],
+    mcpTools: [],
+    agents: [],
+    isAutoCompactEnabled: false,
+    apiUsage: null,
+  }
+  await start($)
+  const gauges = async () => {
+    const ui = await $.ui.mount({ ...BAND, requestId: 'gauge', surface: 'desktop' })
+    const found = await ui.findAll({ type: 'Svg' })
+    await ui.unmount()
+    return found.map(({ props }) => props.alt)
+  }
+  expect(await gauges()).toEqual(['context 25% full, 150k left'])
+  expect((await bands())[1]).toEqual({ spinner: false, buttons: ['D0: REVIEW'], pressing: false })
+
+  w.tableClock = clock
+  const retitled = retitle('D0: 🐤 Work')
+  await clock.settle()
+  expect((await bands())[1]).toEqual({ spinner: true, buttons: [], pressing: false })
+  expect(await gauges()).toEqual(['context 25% full, 150k left'])
+  await clock.advance(1)
+  await retitled
+  await unmount()
 })
 
 test('the band yields to a survey', async ($, on) => {

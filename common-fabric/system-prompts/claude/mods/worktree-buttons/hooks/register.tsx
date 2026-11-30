@@ -1,6 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { WorktreeAction, WorktreeAlternate, WorktreeButton } from '../types'
+import { contextReading, contextSvg, contextText, refreshContext, registerContext } from './context.js'
 import { message } from './message.js'
 import { hostSession, sort, sortAfter } from './sort-session.js'
 import { parseTitle } from './title.js'
@@ -11,7 +12,8 @@ import { parseTitle } from './title.js'
 // identifier and what pressing the button does, and sometimes dim buttons
 // beside it; the README lists the labels. After them, the band shows a button
 // for each topic the conversation names, such as top/1234. While the buttons
-// are being worked out, the band shows a spinner in their place.
+// are being worked out, the band shows a spinner in their place. At the right,
+// the band shows how full the context window is.
 
 const ENTRIES = { plugin: 'worktree-buttons', key: 'entries' } as const
 const PENDING = { plugin: 'worktree-buttons', key: 'pending' } as const
@@ -382,7 +384,9 @@ async function press($: EngineInterface, key: string, label: string, action: Wor
   await refresh($)
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  registerContext(on, options)
+
   // Each of these may change the title, the branches, or what the band can
   // show, so the buttons are worked out again once the event is done. A
   // session is also sorted into the sidebar section for its state when it
@@ -391,6 +395,7 @@ export const register: Register = on => {
   on('session.start', ($, e, next) =>
     next(e).finally(() => {
       void refresh($)
+      void refreshContext($)
       sort($)
     }))
   on('session.attach', ($, e, next) => next(e).finally(() => void refresh($)))
@@ -404,31 +409,40 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const { value: shown = [] } = await $.state.get(ENTRIES)
-    if (e.props.hasSurvey || (shown !== null && shown.length === 0)) {
+    const context = await contextReading($)
+    if (e.props.hasSurvey || (shown !== null && shown.length === 0 && context === null)) {
       return next(e)
     }
     const { Box, Button, Progress, Text } = $.ui.resolve(e)
-    if (shown === null) {
-      return <Progress label="Checking worktrees" />
-    }
+    const gauge = context === null
+      ? null
+      : e.surface === 'terminal' ? contextText({ Text }, context) : contextSvg($.ui.resolve(e), context)
     const { value: inFlight = [] } = await $.state.get(PENDING)
     const control = (key: string, label: string, toast: string, action: WorktreeAction, dimColor: boolean) =>
       inFlight.includes(key)
         ? <Text key={key} dimColor>{`${label} (${progress(action, e.props.isWorking)})`}</Text>
         : <Button key={key} label={label} dimColor={dimColor} onPress={() => void press($, key, toast, action)} />
+    const buttons = shown === null
+      ? <Progress label="Checking worktrees" />
+      : (
+        <Box flexDirection="row" flexWrap="wrap" gap={1}>
+          {shown.map(({ id, label, action, alternates = [] }) =>
+            action === null
+              ? <Text key={id} dimColor>{label}</Text>
+              : (
+                <Box key={`${id} group`} flexDirection="row" gap={1}>
+                  {control(id, label, label, action, false)}
+                  {alternates.map(alternate =>
+                    control(`${id} ${alternate.label}`, alternate.label, `${id}: ${alternate.label}`, alternate.action, true))}
+                </Box>
+              ),
+          )}
+        </Box>
+      )
     return (
-      <Box flexDirection="row" flexWrap="wrap" gap={1}>
-        {shown.map(({ id, label, action, alternates = [] }) =>
-          action === null
-            ? <Text key={id} dimColor>{label}</Text>
-            : (
-              <Box key={`${id} group`} flexDirection="row" gap={1}>
-                {control(id, label, label, action, false)}
-                {alternates.map(alternate =>
-                  control(`${id} ${alternate.label}`, alternate.label, `${id}: ${alternate.label}`, alternate.action, true))}
-              </Box>
-            ),
-        )}
+      <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap={1} width="100%">
+        <Box flexShrink={1}>{buttons}</Box>
+        {gauge}
       </Box>
     )
   })

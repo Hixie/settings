@@ -22,12 +22,29 @@ export type WorktreeButton = {
 export type WorktreeAlternate = { label: string; action: WorktreeAction }
 
 declare module 'claude-code' {
+  /** The context window as it was last read. */
+  export type ContextReading =
+    | {
+      kind: 'usage'
+      /** The model's window, in tokens, which compaction may use only part of. */
+      window: number
+      breakdown: SessionContextBreakdown
+      /** The tokens the main conversation's latest turn has added so far, since it was last compacted. */
+      grown: number
+      /** The agents that have not finished, the fullest first. */
+      agents: readonly AgentInfo[]
+    }
+    /** Why the context window could not be read. */
+    | { kind: 'error'; text: string }
+
   interface PluginState {
     'worktree-buttons': {
       /** The buttons, or null while they are being worked out. */
       entries: readonly WorktreeButton[] | null
       /** The keys of the buttons whose presses have not finished. */
       pending: readonly string[]
+      /** The context window, or null while the engine has no figures for it. */
+      context: ContextReading | null
     }
   }
 }

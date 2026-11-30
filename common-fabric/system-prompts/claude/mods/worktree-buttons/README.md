@@ -81,8 +81,8 @@ showed when it was drawn.
 
 While the buttons are being worked out, which runs git in each worktree and
 reads the pull request table, the band shows a spinner labeled `Checking
-worktrees` in place of everything else, including the dim text of a press that
-has not finished. That happens each time the buttons are worked out again, so
+worktrees` in place of the buttons, including the dim text of a press that has
+not finished. That happens each time the buttons are worked out again, so
 the buttons are gone until git and the table have answered. The mod draws the
 spinner with the `Progress` element, which the test kit draws on the terminal
 and the desktop as the label followed by a dim `Running…`. A title without
@@ -121,6 +121,48 @@ include text the engine adds on the person's behalf, such as the instructions
 of a skill the agent loads or a subagent's report, because the entries
 `$.session.messages()` returns do not say which user messages the person
 typed.
+
+## Context gauge
+
+At the right of the band, the mod shows how full the main conversation's
+context window is, even when there are no buttons. From left to right, the
+gauge holds:
+
+- The room left, such as `291k left`: the tokens that can still be added before
+  the conversation is compacted or, when automatic compaction is off, before the
+  window is full. It is green while less than 60% of that limit is used, amber
+  from there, and red from 85%.
+- A bar as long as the window. What is used comes first, with a color for each
+  of the categories that `/context` lists: dark gray for system tools, teal for
+  MCP tools, orange for memory files, yellow for skills, purple for messages,
+  and so on. The pale part is free, and the gray end is what is kept for
+  compaction.
+- A column for each agent that has not finished, filled as far as its own window
+  is, in the same green, amber, and red. The ten fullest are shown.
+
+While the pointer is on the gauge, a tooltip gives the figures: the model, the
+tokens used, the limit, the tokens added since the first request of the latest
+turn (or since that turn compacted the conversation), how much of the last request came from the prompt cache, each
+category, tool schemas that are not loaded, the agents, the five largest memory
+files, MCP servers, custom agents, and skills, and how many of each are loaded.
+On a part of the bar, the tooltip starts with that part's own figures. On an
+agent's column, it gives that agent's figures alone.
+
+The desktop app draws the gauge as an SVG, in which the mod cannot use the
+theme's colors, so `hooks/context.tsx` lists colors that can be told from both a
+light and a dark background. An SVG in the band can have a tooltip, while
+a card drawn with `Box` would be cut at the band's edge. VS Code and the mobile
+apps draw the SVG without the tooltip. A terminal draws no SVG, so it shows
+text such as `context 24% full, 127k left`, in the same green, amber, and red. That
+percentage, like the colors, is of the limit rather than of the window.
+
+The figures come from `$.session.usage({ breakdown: 'summary' })`, which
+estimates without sending a request, and `$.agent.list()`. They are read again
+when the session starts, when a request to the model is about to be sent (the
+main conversation's or an agent's), when an agent reports back, when the engine
+measures the session, as it does after each turn of the main conversation, and
+after a slash command. The gauge is absent until the engine
+has figures, and shows the error when they cannot be read.
 
 ## Sorting sessions into sidebar sections
 
@@ -163,9 +205,10 @@ From this folder:
 
 `claude plugin test` runs `tests/register.test.tsx`, which stands in for the
 session title, the conversation, the pull request table, git, and the commands
-a press runs, and `tests/sort-session.test.ts`, which stands in for the
-desktop app's session and sidebar tools.
-Run both with the Claude Code that the desktop app runs, which is at
+a press runs, `tests/context.test.tsx`, which stands in for the engine's figures
+for the context window, and `tests/sort-session.test.ts`, which stands in for
+the desktop app's session and sidebar tools.
+Run both commands with the Claude Code that the desktop app runs, which is at
 `~/Library/Application Support/Claude/claude-code/VERSION/*/claude.app/Contents/MacOS/claude`
 for the newest VERSION there. The mod draws the spinner with the `Progress`
 element, and the tests expect the band to be a list of one row per mod, both

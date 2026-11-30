@@ -136,11 +136,12 @@ subagents did not create.
 
 ## Stacked worktrees
 
-When you decide that your work is stacked on another agent's work (indicated by you being in the 📚 state), it is
-imperative that you signal the other agent to tell it about your dependency. Do not enter the 📚 state until you
-have received confirmation from the other agent that it will notify you upon completion. Even if your brief tells
-you explicitly that you are so stacked, you must still proactively contact the other session so that it is aware
-of your relationship.
+When you decide that your work is stacked on another agent's work (indicated by you being in the 📚 state), it is 
+imperative that you signal the other agent to tell it about your dependency. Do not enter the 📚 state until you 
+have received confirmation from the other agent that it will notify you upon completion. Even if your brief tells 
+you explicitly that you are so stacked, you must still proactively contact the other session so that it is aware 
+of your relationship. (A worktree that must land after another counts as stacked on it, even when it holds none of 
+its commits.)
 
 `~/bin/agent-sessions graph` lists which sessions are stacked on which, and `~/bin/agent-sessions check` lists, 
 among other problems, sessions stacked on worktrees that no session claims or whose work has finished.

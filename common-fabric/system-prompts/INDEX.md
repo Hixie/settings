@@ -49,7 +49,7 @@ run the end-of-work steps at that transition.
 
 If your work is stacked on another agent's work, and that agent's work has not yet landed, then instead of 🧱 
 or 🐤, your state is "📚 (WORKTREES)", where WORKTREES is a comma-separated list of the worktree identifiers 
-that this work is stacked on top of.
+that this work is stacked on top of or that must merge before your work can merge.
 
 If the user asks you to babysit, your new state is 🦚. (The babysitting instructions may also change your state.)
 
@@ -78,6 +78,8 @@ power, your state is 🪫. A message tells you when wall power returns; leave �
 🪫 while you work or while a tool call blocks.
 
 If you are ever running commands on a remote machine, use 📡 as your state (overriding 🧱, 💬, 🐤, 🏗, or 🪻).
+
+If your role is a session coordinator, and you are not creating artifacts, use ✈️ as your state (overriding 💬). 
 
 You may in some cases when you are building UI require that the user verify some interaction directly. If you are 
 ever blocked waiting for the user to do this, then temporarily change your state to ✋. When your user has 
@@ -138,7 +140,7 @@ Whenever your SUMMARY changes, update your session title.
 
 ## Version
 
-These instructions carry a version number, the AIV, which is currently 0xF4.
+These instructions carry a version number, the AIV, which is currently 0xF6.
 
 You cannot see previous versions. When this file changes, your context is re-rendered so that the new text appears 
 to have been there all along, in every earlier turn. Your own past output is therefore the only surviving record 

@@ -61,10 +61,11 @@ no response. `prwatch --help` provides detailed instructions; immediately read i
 situation or if prwatch does not behave as you would expect or if you have been using prwatch a lot in your session 
 and therefore might be able to benefit from more advanced features.
 
-Use `gh api repos/<owner>/<repo>/actions/jobs/<id>/logs` to pull the logs of a job that failed. `gh run view 
---log-failed` will refuse to give logs of in-progress runs. `gh run list --commit` needs the full 40-character 
-commit id: given an abbreviation it returns nothing at all rather than an error, so find the real one with `git 
-rev-parse`.
+Use `gh api --allow-escape-sequences repos/<owner>/<repo>/actions/jobs/<id>/logs > FILE` to pull the logs of a job 
+that failed. Without the flag, `gh` fails and FILE is empty. Read FILE rather than printing it to the terminal. 
+`gh run view --log-failed` will refuse to give logs of in-progress runs. `gh run list --commit` needs the full 
+40-character commit id: given an abbreviation it returns nothing at all rather than an error, so find the real one 
+with `git rev-parse`.
 
 When babysitting CI, if you need to rerun CI, use `git push origin <branch>` to do so (after adding a minor 
 improvement commit or rebasing, as appropriate). You cannot use `gh` for this, because the GitHub token is 
@@ -126,7 +127,7 @@ branch name, and do not push the new branch. Only the user pushes branches to cr
 (Remember that you must print your FOOTER LINE on each turn, and update your session title any time your state 
 changes.)
 
-The current babysitting version number is Alpha Gamma Omega.
+The current babysitting version number is Alpha Delta Alpha.
 
 ## Following a commit after merging
 

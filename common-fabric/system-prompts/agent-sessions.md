@@ -43,8 +43,8 @@ summary of its last turn, and a Codex thread's first message.
 - `--session ID`: a session's ID, or the start of one: a Claude desktop session's ID (with or without `local_`),
   the ID of any Claude Code session that ran it, which names its transcript file, or a Codex thread's ID;
 - `--worktree WORKTREE`: a worktree, written as its identifier (`VB`, `ωLF`, `ℂEJ`, `INFRAE0`, `deno1`, `specs-CF`,
-  `contraptions`, `fishfood`), as `labs VB`, or as a path, which picks out the sessions that claim the worktree and
-  the sessions stacked on it.
+  `contraptions`, `fishfood`, or, for a main worktree, the repository's name, such as `labs`), as `labs VB`, or as a
+  path, which picks out the sessions that claim the worktree and the sessions stacked on it.
 
 Each option can be given more than once, and `show` prints every session that any of the names picks out. With
 `--harness`, a name picks out only the sessions in that harness, so a name that picks out only sessions in other
@@ -79,11 +79,15 @@ anything:
 - `unheld-base`: a session is stacked on a worktree that no session claims.
 - `finished-base`: a session is stacked on a worktree whose sessions have all finished: their work has merged (🪻),
   or they had nothing to merge (🫖).
+- `main-base`: a session is stacked on a main worktree, where no session has work to wait for.
 - `lost-folder`: a Claude session that is not archived works in a folder that no longer exists. The app refuses to
   deliver messages to it.
 - `unlisted-base`: a session's state is 📚, but its title lists no worktree it is stacked on.
 - `unrecognised`: a title lists something that is neither a worktree identifier nor a pull request number such as
   `#12`, for example `𝛌G3`, so the spawn gate does not count it.
+
+A repository's main worktree is reported only as `missing` or `main-base`, since any number of sessions can read it at
+once.
 
 `free REPOSITORY` prints the worktrees of a repository that no session uses: no current session claims them or is
 stacked on them, they have no uncommitted changes, and the commit they have checked out is on the repository's main
@@ -149,6 +153,10 @@ it is running or open. These are the rules of the hook that guards session spawn
 `~/.claude/hooks/spawn-task-gate.py`. agent-sessions loads that hook's code and uses its functions to read titles,
 name worktrees, and decide who holds what, so the two cannot disagree. Dormant sessions are listed apart, because
 the hook does not count them. Codex subagent threads are left out, as the hook leaves them out.
+
+A repository's main worktree, the one in its `root` directory, is named by the repository's name (`specs`, `deno`) or
+by another name the repository goes by (`web`), ignoring case. A title that starts with such a name and a colon, as in
+`Infra: red main`, counts as naming the main worktree.
 
 ## Where the data comes from
 

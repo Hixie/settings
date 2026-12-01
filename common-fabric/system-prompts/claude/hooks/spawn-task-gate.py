@@ -13,8 +13,8 @@ The call that sends the brief for an accepted offer names the offer by its ID
 and carries no title. By then the app has opened the offer's session under the
 offer's title. While that session waits for its brief, it does not count as
 holding the worktree, and the brief must name a worktree that its title names,
-when its title names any. Every other call is denied, and the denial names the
-file that holds the session-spawning instructions.
+when its title names any besides main worktrees. Every other call is denied, and
+the denial names the file that holds the session-spawning instructions.
 """
 
 import functools
@@ -45,24 +45,31 @@ Session = namedtuple("Session", "id cwd title description host")
 # A worktree code: one or two letters or digits, read as a base 36 number.
 CODE = r"[0-9A-Za-z]{1,2}"
 
+# The directory of a repository's main worktree, beside its other worktrees,
+# which stands in place of a code in the name of that worktree. Its identifier
+# is the repository's name. Sessions only read a main worktree, so any number
+# of them can use it at once.
+MAIN = "root"
+
 # A family of worktrees: the directory whose entries are the worktrees; the
-# words that name the family in a first line of the form "Use REPO XX"; the
-# pattern that comes before the code in a worktree identifier, as in "ωU3",
-# whose first alternative is how the gate writes it; and the pattern the code
-# matches. A directory with a single copy has no words, and its name for its
-# code with nothing before it, so its identifier is its name.
+# words that name the family in a first line of the form "Use REPO XX", of
+# which the first is the identifier of the main worktree; the pattern that
+# comes before the code in a worktree identifier, as in "ωU3", whose first
+# alternative is how the gate writes it; and the pattern the code matches. A
+# directory with a single copy has no words, no main worktree, and its name for
+# its code with nothing before it, so its identifier is its name.
 Family = namedtuple("Family", "parent names mark code")
 
 # Common Fabric repositories whose worktrees have a name other than the
 # repository's, or an identifier other than "REPO-XX": the repository, the
-# name the gate gives its worktrees, the other names it goes by, and the
-# pattern before the code in its identifiers.
+# name the gate gives its worktrees, the names it goes by besides its own, and
+# the pattern before the code in its identifiers.
 COMMONFABRIC_REPOSITORIES = {
     "labs": ("labs", (), ""),
     "cfs": ("cfs", (), "ℂ"),
     "weaver": ("weaver", ("commonfabric-weaver",), "ω"),
     "infra": ("infra", (), "INFRA"),
-    "web-weaver": ("web", ("web-weaver",), "web-"),
+    "web-weaver": ("web", ("web",), "web-"),
 }
 
 # Other repositories with worktrees: the name the gate gives their
@@ -90,11 +97,11 @@ def families():
     roots = glob.glob(os.path.join(COMMONFABRIC, "*", "root"))
     repositories = {os.path.basename(os.path.dirname(root)) for root in roots
                     if not os.path.islink(os.path.dirname(root))}
-    for repository in sorted(repositories):
+    for directory in sorted(repositories):
         kind, others, mark = COMMONFABRIC_REPOSITORIES.get(
-            repository, (repository, (), re.escape(repository) + "-"))
-        listed.append((kind, Family(os.path.join(COMMONFABRIC, repository),
-                                    (kind,) + others, mark, CODE)))
+            directory, (directory, (), re.escape(directory) + "-"))
+        listed.append((kind, Family(os.path.join(COMMONFABRIC, directory),
+                                    (directory,) + others, mark, CODE)))
     for kind, directory in OTHER_REPOSITORIES.items():
         listed.append((kind, Family(os.path.join(DEV, directory), (kind,),
                                     kind, CODE)))
@@ -107,6 +114,12 @@ def families():
                          "name %s." % ", ".join(sorted(
                              {kind for kind in kinds if kinds.count(kind) > 1})))
     return found
+
+
+def repository(name):
+    """The kind of the repository that goes by a name, or None."""
+    return next((kind for kind, family in families().items()
+                 if name.lower() in map(str.lower, family.names)), None)
 
 
 def identifier_pattern(family):
@@ -150,6 +163,8 @@ the new session is to work in, and nothing else, in one of these forms:
   Use XYZ        a worktree, by its worktree identifier, e.g. "Use G7",
                  "Use ωU3", "Use ℂ3", "Use INFRA2", "Use deno2",
                  "Use gvisor-T1", "Use labs-G7", "Use settings"
+  Use REPO       a repository's main worktree, for a session that only reads
+                 it, e.g. "Use specs"
   Use PATH       any other directory, as an absolute or ~-prefixed path
 
 Choose the worktree by following the session-spawning instructions, then issue
@@ -191,7 +206,8 @@ def waive(reason):
 
 def canonical(kind, name):
     """The one spelling of a worktree name that the gate compares."""
-    return name.upper() if families()[kind].names else name.lower()
+    name = name.lower()
+    return name.upper() if families()[kind].names and name != MAIN else name
 
 
 def worktree_path(kind, name):
@@ -218,14 +234,18 @@ def from_path(spelled):
         if contains(parent, directory) and directory != parent:
             entry = os.path.relpath(directory.lower(),
                                     parent.lower()).split(os.sep)[0]
-            if re.fullmatch(family.code, entry, re.IGNORECASE):
+            if (re.fullmatch(family.code, entry, re.IGNORECASE)
+                    or family.names and entry == MAIN):
                 return named(kind, entry)
     return "path", spelled, directory
 
 
 def identifier(kind, name):
     """A worktree's identifier, as in "ωU3": the first alternative of its
-    family's mark, followed by its code."""
+    family's mark, followed by its code; or, for a main worktree, its
+    repository's name."""
+    if name == MAIN:
+        return families()[kind].names[0]
     mark = families()[kind].mark.split("|")[0]
     return re.sub(r"\\(.)", r"\1", mark) + name
 
@@ -233,6 +253,8 @@ def identifier(kind, name):
 def label(kind, name):
     """A worktree as the session-spawning instructions write it, e.g.
     "labs G7"."""
+    if name == MAIN:
+        return "the main worktree of %s" % identifier(kind, name)
     if kind == "path" or not families()[kind].names:
         return name
     return "%s %s" % (kind, name)
@@ -240,19 +262,15 @@ def label(kind, name):
 
 def resolve_one(first_line):
     """Map one spelling of a first line to (kind, name, directory)."""
-    for kind, family in families().items():
-        forms = [identifier_pattern(family)]
-        if family.names:
-            forms.append(r"(?:%s)\s+(%s)" % (
-                "|".join(map(re.escape, family.names)), family.code))
-        for form in forms:
-            match = re.match(r"Use\s+%s\s*$" % form, first_line,
-                             re.IGNORECASE)
-            if match:
-                return named(kind, match.group(1))
-    match = re.match(r"(?i:Use)\s+(~/\S+|/\S+)\s*$", first_line)
+    match = re.match(r"(?i:Use)\s+(\S+)(?:\s+(%s))?\s*$" % CODE, first_line)
     if match:
-        return from_path(match.group(1))
+        spelled, code = match.groups()
+        found = ((repository(spelled), code) if code
+                 else title_worktree(spelled) or (None, None))
+        if found[0]:
+            return named(*found)
+        if not code and re.match(r"~?/\S", spelled):
+            return from_path(spelled)
     return None, None, None
 
 
@@ -283,17 +301,17 @@ def near_miss(first_line):
                      % "|".join(map(re.escape, names)), first_line,
                      re.IGNORECASE)
     if match:
-        repository = match.group(1).lower()
+        spelled = match.group(1).lower()
         rest = (match.group(3) or "").strip()
         if rest:
             return ("\n\nThe line names %s %s and then carries further "
                     "text: \"%s\". The prompt opens by naming the worktree "
                     "and nothing else; everything else goes in a later "
                     "sentence or line."
-                    % (repository, match.group(2), rest))
+                    % (spelled, match.group(2), rest))
         return ("\n\nThe line names a %s worktree as \"%s\". This form "
                 "names a worktree by a code of one or two letters or digits, "
-                "such as %s G7." % (repository, match.group(2), repository))
+                "such as %s G7." % (spelled, match.group(2), spelled))
     if not re.match(r"Use\b", first_line, re.IGNORECASE):
         return ("\n\nThe line does not begin with the word \"Use\", which "
                 "every form below begins with.")
@@ -314,10 +332,16 @@ def contains(directory, path):
 
 
 def title_worktree(item):
-    """(kind, name) for one item of a title's list of worktrees, or None."""
+    """(kind, name) for a worktree identifier, such as an item of a title's
+    list of worktrees, or None. An identifier that is a repository's name is
+    that repository's main worktree, even when it also reads as another
+    repository's name and a code."""
+    item = item.strip()
+    kind = repository(item)
+    if kind:
+        return kind, MAIN
     for kind, family in families().items():
-        match = re.fullmatch(identifier_pattern(family), item.strip(),
-                             re.IGNORECASE)
+        match = re.fullmatch(identifier_pattern(family), item, re.IGNORECASE)
         if match:
             return kind, canonical(kind, match.group(1))
     return None
@@ -331,8 +355,8 @@ def title_worktrees(title):
     starts with the emoji, and names no worktree even when its summary has
     a colon in it. Items in the list that name no worktree, such as a pull
     request number, are passed over. The state is not required, so a title
-    that opens with a word and a colon, as in "CI: red main", is read as
-    naming the worktree that word identifies, if any.
+    that opens with a word and a colon, as in "CI: red main" or "Infra: red
+    main", is read as naming the worktree that word identifies, if any.
     """
     match = TITLE_HEAD.match(title or "")
     if not match:
@@ -474,7 +498,11 @@ def check_worktree(payload, kind, name, directory, live, recipient=None):
     """Deny the call unless a worktree is outside the range reserved for
     Codex, is not this session's, is held by no other of the sessions that
     `live` lists than the one that is to receive the brief, and is
-    pristine."""
+    pristine. A main worktree, which sessions share, need only exist."""
+    if name == MAIN:
+        if not os.path.isdir(directory):
+            deny("There is no directory %s." % directory)
+        return
     here = label(kind, name)
     if name[0].isdigit():
         deny("%s is reserved for Codex, which is given the worktrees whose "
@@ -548,7 +576,8 @@ def check(payload, live=live_sessions, record=app_record):
         recipient = awaiting_brief(live(), caller, proposal, record)
         check_worktree(payload, kind, name, directory, live, recipient)
         offered = title_worktrees(recipient.title) if recipient else set()
-        if offered and (kind, name) not in offered:
+        if (any(code != MAIN for _, code in offered)
+                and (kind, name) not in offered):
             deny("The brief names %s, but the app opened the offer's session "
                  "under the title \"%s\", which does not name it. The brief "
                  "must name a worktree that the offer's title names."

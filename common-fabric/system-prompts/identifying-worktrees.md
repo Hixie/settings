@@ -43,17 +43,17 @@ worktree, with the identifier "dogfood" or "fishfood", which only one session sh
 
 In cases where you need to read the latest content of a repository without modifying it, e.g. to read a skill from 
 the labs repo, or to read the CFC specs, you may identify the "root" main worktree as the worktree to use; the 
-worktree identifier in that case is the name of the repository (e.g. "labs", "specs"). You should fetch and rebase 
-in those worktrees before using them (to ensure they are up to date, as these repos move fast), but make no other 
-changes. If you decide to later make a change in such a repo, you must first identify a linked worktree to work 
-from, as described below.
+worktree identifier in that case is the name of the repository (e.g. "labs", "specs"). Any number of sessions may 
+use a main worktree at once. You should fetch and rebase in those worktrees before using them (to ensure they are 
+up to date, as these repos move fast), but make no other changes. If you decide to later make a change in such a 
+repo, you must first identify a linked worktree to work from, as described below.
 
 
 ## Deno and related repositories
 
 The denoland repository uses a similar configuration. ~/dev/denoland/root is the main worktree of 
 ~/dev/denoland/XX worktrees. The format of worktree identifiers for Deno worktrees is "denoXX", as in, "use 
-deno2".
+deno2". The identifier of the main worktree, for sessions that only read it, is "deno".
 
 The cliffy repository has its main worktree at ~/dev/cliffy/root with worktrees at ~/dev/cliffy/XX and the 
 convention is "cliffyXX".

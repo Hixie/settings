@@ -462,12 +462,18 @@ def problems(sessions):
     for tree in worktrees(sessions):
         here = tree.identifier
         claimants = tree.holders + tree.dormant
-        if len(tree.holders) > 1:
-            found.append(("conflict", "%s is held by %d sessions: %s" % (
-                here, len(tree.holders), names(tree.holders))))
         if claimants and not tree.exists:
             found.append(("missing", "%s is claimed by %s, but %s does not exist" % (
                 here, names(claimants), tree.path)))
+        if tree.name == gate.MAIN:
+            if tree.dependents:
+                found.append(("main-base", "%s is stacked on %s, a main worktree, "
+                              "in which no session has work to wait for" % (
+                                  names(tree.dependents), here)))
+            continue
+        if len(tree.holders) > 1:
+            found.append(("conflict", "%s is held by %d sessions: %s" % (
+                here, len(tree.holders), names(tree.holders))))
         if tree.dormant and not tree.holders:
             found.append(("unguarded", "%s is claimed only by %s, which has no "
                           "running process, so the spawn gate would let a new "
@@ -503,7 +509,8 @@ def problems(sessions):
 
 def resolve_worktree(query):
     """(kind, name, path) for a query that names a worktree, as in "VB",
-    "labs VB", "ωLF", "INFRAE0", "contraptions", or a path, or None."""
+    "labs VB", "ωLF", "INFRAE0", "contraptions", "labs", or a path,
+    or None."""
     kind, name, path = gate.resolve("Use " + query)
     return None if kind in (None, "path") else (kind, name, path)
 
@@ -514,8 +521,8 @@ NAMESPACES = {
     "session": "a session's ID, or the start of one: a Claude desktop session's "
                "ID (with or without local_), a Claude Code session's ID, which "
                "names its transcript, or a Codex thread's ID",
-    "worktree": "a worktree, as an identifier such as VB, ωLF or INFRAE0, as "
-                "REPO CODE such as \"labs VB\", or as a path; this finds the "
+    "worktree": "a worktree, as an identifier such as VB, ωLF, INFRAE0 or specs, "
+                "as REPO CODE such as \"labs VB\", or as a path; this finds the "
                 "sessions that claim it or are stacked on it",
 }
 
@@ -1176,8 +1183,7 @@ def command_free(args, sessions):
     With --harness, only the codes set aside for that harness: those that
     start with a digit for Codex, and the others for Claude."""
     families = gate.families()
-    kind = next((kind for kind, family in families.items()
-                 if args.repository.lower() in family.names), None)
+    kind = gate.repository(args.repository)
     if kind is None:
         sys.exit("agent-sessions: %s is not a repository with worktrees"
                  % args.repository)

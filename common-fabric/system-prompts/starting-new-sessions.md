@@ -100,6 +100,7 @@ in, and nothing else, e.g.:
 - `Use cfs XX` or `use ℂXX` for a cfs worktree
 - `Use denoXX` for a deno worktree
 - `Use gvisor-XX` for a gvisor worktree (or `REPO-XX` generally for any commonfabric worktree)
+- `Use specs` for the main worktree of specs (or `Use REPO` generally), when the session will only read it
 - `Use dogfood` or `Use fishfood` for [those instances](dogfood.md)
 - `Use PATH` for any other directory, given as an absolute or `~`-prefixed path
 
@@ -115,8 +116,10 @@ at the start of its session title names it, or when the session's working direct
 Sessions mostly stay in the directory they were started in, so the title is usually the only record of where a 
 session works.
 
-A worktree need not exist, because the session that is given it creates it. A directory given by its path must 
-exist.
+A worktree need not exist, because the session that is given it creates it. A main worktree, or a directory given 
+by its path, must exist.
+
+Of the checks above, only that it exists applies to a main worktree, which any number of sessions can read at once.
 
 The gate also verifies the `title` matches the rules described earlier.
 
@@ -128,7 +131,7 @@ The call that sends the brief for an accepted offer carries a prompt and a `prop
 it is made, the app has already opened the offer's session under the offer's title, so that session holds the 
 worktree through its title. The gate finds that session through the app's record of the offer. While that session 
 still has the offer's title, the gate does not count it as holding the worktree, and checks the worktree the 
-prompt names against the offer's title instead, when that title names any worktree.
+prompt names against the offer's title instead, when that title names any worktree other than a main worktree.
 
 Waive the checks for this call only when the gate names the offer's own session as holding the worktree. That 
 happens when the session has already changed its title, for example because the user typed into it before the 

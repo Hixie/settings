@@ -30,7 +30,8 @@ only look as if they might.
 No live session is ever waiting for the brief of an offer that this file
 made, so the cases for briefs hand the gate made-up live sessions and app
 records directly, in this process. The cases for the dogfood and fishfood
-instances do the same, with a gate that reads a made-up home directory.
+instances and for main worktrees do the same, with a gate that reads a made-up
+home directory.
 
 A case that gives no title gets one that fits the worktree its prompt
 names, so that it checks the prompt. The cases for the title give their
@@ -188,6 +189,11 @@ RECORDS = {
                                      "title": OFFER_TITLE}},
     "local_plain": {"spawnedFrom": {"taskId": "task_1", "title": "🍄 Do it",
                                     "sessionId": "local_parent"}},
+    "local_word": {"spawnedFrom": {"taskId": "task_1", "title": "Infra: 🍄 Do it",
+                                   "sessionId": "local_parent"}},
+    "local_mixed": {"spawnedFrom": {"taskId": "task_1",
+                                    "title": "labs, ℂZQ: 🍄 Do it",
+                                    "sessionId": "local_parent"}},
 }
 
 # Sessions, the session that calls, and the proposal ID it gives, and
@@ -228,6 +234,15 @@ BRIEFS = [
     ("for an offer naming no worktree",
      [PARENT, WAITING._replace(host="local_plain", title="🍄 Do it")],
      "Use cfs ZQ", "ALLOW", ""),
+    ("for an offer titled with a word",
+     [PARENT, WAITING._replace(host="local_word", title="Infra: 🍄 Do it")],
+     "Use infra ZQ", "ALLOW", ""),
+    ("naming a main worktree",
+     [PARENT, WAITING._replace(host="local_mixed", title="labs, ℂZQ: 🍄 Do it")],
+     "Use labs", "ALLOW", ""),
+    ("naming another main worktree",
+     [PARENT, WAITING._replace(host="local_mixed", title="labs, ℂZQ: 🍄 Do it")],
+     "Use specs", "DENY", "which does not name it"),
 ]
 
 
@@ -258,6 +273,21 @@ def worker(title, cwd="/"):
     return gate.Session("holder", cwd, title, "Claude session", None)
 
 
+def judged(judging, title, rows):
+    """Each case of `rows`, as (label, whether the gate `judging` decided it
+    the way it should, what it said). A row is the label, the live sessions,
+    the prompt, the phrase a denial must carry ("" when the call is to be
+    allowed), and optionally the title, in place of the one given, and the
+    working directory. A row with an empty prompt is an offer."""
+    for label, sessions, prompt, phrase, *extra in rows:
+        given, cwd = extra + [title, judging.COMMONFABRIC][len(extra):]
+        decision, detail = judge(judging, sessions, cwd, {
+            "prompt": prompt, "title": given, "initiation": "offer"})
+        yield (label, phrase in detail
+               and decision == ("DENY" if phrase else "ALLOW"),
+               "%-6s %s" % (decision, detail))
+
+
 def instance_cases():
     """Each case for the dogfood and fishfood instances, as (label, whether
     the gate decided it the way it should, what it said), in a made-up home
@@ -280,12 +310,9 @@ def instance_cases():
                 pass
         judging = load_gate(HOME=home)
 
-        # The label, the live sessions, the prompt, the phrase a denial must
-        # carry ("" when the call is to be allowed), and optionally the title
-        # and the working directory.
         used = "in use by the Claude session"
         title = "dogfood, fishfood, settings: ⚙️ Do it"
-        for label, sessions, prompt, phrase, *extra in [
+        yield from judged(judging, title, [
             ("free", [], "Use fishfood", ""),
             ("free, by path inside", [], "Use %s/cfs" % fishfood, ""),
             ("free, not in title", [], "Use %s/cfs" % fishfood,
@@ -318,18 +345,123 @@ def instance_cases():
              os.path.join(fishfood, "cfs")),
             ("offer, free", [], "", "", "fishfood: ⚙️ Do it"),
             ("offer, held", [worker("fishfood: 🐤 Update")], "", used),
-        ]:
-            given, cwd = extra + [title, commonfabric][len(extra):]
-            decision, detail = judge(judging, sessions, cwd, {
-                "prompt": prompt, "title": given, "initiation": "offer"})
-            yield (label, phrase in detail
-                   and decision == ("DENY" if phrase else "ALLOW"),
-                   "%-6s %s" % (decision, detail))
+        ])
         for path in ("contraptions", "settings", "usable-git",
                      "commonfabric/dogfood", "commonfabric/fishfood"):
             found = judging.from_path(os.path.join(dev, path, "src"))[:2]
             name = os.path.basename(path)
             yield "path inside %s" % name, found == (name, name), found[0]
+
+
+def main_worktree_cases():
+    """Each case for main worktrees, as (label, whether the gate decided it
+    the way it should, what it said), in a made-up home directory. There,
+    the main worktree of specs has uncommitted changes, land is a directory
+    with no main worktree, fab, fab-ui and Upper are repositories, and cliffy
+    has no main worktree."""
+    with tempfile.TemporaryDirectory() as home:
+        dev = os.path.join(home, "dev")
+        commonfabric = os.path.join(dev, "commonfabric")
+        for path in ("commonfabric/labs/G7", "commonfabric/land",
+                     "denoland/root", "settings"):
+            os.makedirs(os.path.join(dev, path))
+        for repository in ("labs", "cfs", "weaver", "infra", "web-weaver",
+                           "specs", "fab", "fab-ui", "Upper", "fbrc.social"):
+            os.makedirs(os.path.join(commonfabric, repository, "root", "docs"))
+        specs = os.path.join(commonfabric, "specs", "root")
+        subprocess.run(["git", "init", "-q", specs], check=True)
+        with open(os.path.join(specs, "scratch.txt"), "w", encoding="utf-8"):
+            pass
+        judging = load_gate(HOME=home)
+
+        for title, expected in [
+            ("labs, specs, G7: 💬 Compare",
+             {("labs", "root"), ("specs", "root"), ("labs", "G7")}),
+            ("cfs, weaver, infra, deno, cliffy, fbrc.social: 💬 Read",
+             {(kind, "root") for kind in ("cfs", "weaver", "infra", "deno",
+                                          "cliffy", "fbrc.social")}),
+            ("web: 💬 Other name", {("web", "root")}),
+            ("web-weaver, commonfabric-weaver: 💬 Other names",
+             {("web", "root"), ("weaver", "root")}),
+            ("Infra, upper: 💬 Other case",
+             {("infra", "root"), ("Upper", "root")}),
+            ("web-E0, fab-E0, fab-ui-E0: 🧱 Codes",
+             {("web", "E0"), ("fab", "E0"), ("fab-ui", "E0")}),
+            ("fab-ui: 💬 Repository whose name reads as a worktree",
+             {("fab-ui", "root")}),
+            ("settings: 🧱 Single copy", {("settings", "settings")}),
+            ("Land: the plane", set()),
+            ("root, ω, ℂ, denoland, labs-root, labs root: 💬 No identifiers",
+             set()),
+            ("💬 Read labs, specs: which is better", set()),
+        ]:
+            found = judging.title_worktrees(title)
+            yield "title %r" % title, found == expected, sorted(found)
+        for kind, name in (("labs", "labs"), ("web", "web-weaver"),
+                           ("deno", "deno"), ("fbrc.social", "fbrc.social"),
+                           ("Upper", "Upper")):
+            found = judging.identifier(kind, "root")
+            yield ("identifier of %s" % name, found == name
+                   and judging.title_worktree(name) == (kind, "root"), found)
+        for path, expected in [
+            ("commonfabric/labs/root", ("labs", "root")),
+            ("commonfabric/LABS/Root/docs", ("labs", "root")),
+            ("commonfabric/web-weaver/root", ("web", "root")),
+            ("denoland/root/cli", ("deno", "root")),
+            ("commonfabric/labs/G7/root", ("labs", "G7")),
+            ("commonfabric/labs/roots", ("path",)),
+            ("commonfabric/labs", ("path",)),
+            ("commonfabric/land/root", ("path",)),
+            ("root", ("path",)),
+        ]:
+            found = judging.from_path(os.path.join(dev, path))[:2]
+            yield "path %s" % path, found[:len(expected)] == expected, found
+
+        reader = worker("labs, specs: 💬 Read")
+        yield from judged(judging, "labs, specs, G7: ⚙️ Do it", [
+            ("free", [], "Use labs", ""),
+            ("read by a title", [reader, reader], "Use labs.", ""),
+            ("read by a session in it", [worker("💬 Read", specs)],
+             "Use specs", ""),
+            ("path inside, read", [reader], "Use %s/docs" % specs, ""),
+            ("sentence after", [reader], "Use specs. Read the rules.", ""),
+            ("read by the calling session",
+             [PARENT._replace(title="labs: 💬 Read")], "Use labs", "", "labs: 💬 Do it",
+             os.path.join(commonfabric, "labs", "root")),
+            ("uncommitted changes", [], "Use specs", ""),
+            ("not in title", [], "Use specs", "opens with \"specs: \"",
+             "labs: ⚙️ Do it"),
+            ("path, not in title", [], "Use %s" % specs,
+             "main worktree of specs", "⚙️ Do it"),
+            ("a worktree's title", [], "Use labs", "opens with \"labs: \"",
+             "G7: ⚙️ Do it"),
+            ("worktree, main worktree's title", [], "Use labs G7",
+             "opens with \"G7: \"", "labs: ⚙️ Do it"),
+            ("further text", [], "Use labs for the gates",
+             "does not open by naming a worktree"),
+            ("no main worktree", [], "Use land",
+             "does not open by naming a worktree"),
+            ("missing", [], "Use cliffy", "There is no directory",
+             "cliffy: ⚙️ Do it"),
+            ("path, then a code", [], "Use %s G7" % specs,
+             "does not open by naming a worktree"),
+            ("repository and code that read as a repository, held",
+             [worker("fab: 💬 Read", os.path.join(commonfabric, "fab", "UI"))],
+             "Use fab UI", "fab UI is in use by"),
+            ("as a code", [], "Use labs root",
+             "names a labs worktree as \"root\""),
+            ("worktree beside it held", [worker("G7: 🧱 Work")], "Use labs",
+             ""),
+            ("worktree held, main worktree read",
+             [reader, worker("G7: 🧱 Work")], "Use labs G7",
+             "in use by the Claude session \"G7: 🧱 Work\""),
+            ("worktree, main worktree read", [reader], "Use labs G7", ""),
+            ("single copy, held", [worker("settings: 🧱 Work")],
+             "Use settings", "in use by", "settings: ⚙️ Do it"),
+            ("offer, read", [reader], "", "", "labs: ⚙️ Do it"),
+            ("offer, read and held", [reader, worker("G7: 🧱 Work")], "",
+             "in use by", "labs, G7: ⚙️ Do it"),
+        ])
 
 
 def codex_threads_read():
@@ -825,6 +957,11 @@ def main():
         wrong += 0 if good else 1
         print("%-4s instance, %-35s -> %s" % (
             "ok" if good else "FAIL", label, detail.replace("\n", " ")[:80]))
+    for label, good, detail in main_worktree_cases():
+        wrong += 0 if good else 1
+        print("%-4s main worktree, %-30s -> %s" % (
+            "ok" if good else "FAIL", label,
+            str(detail).replace("\n", " ")[:80]))
     good = codex_threads_read()
     wrong += 0 if good else 1
     print("%-4s Codex threads that hold worktrees leave out subagents' threads"

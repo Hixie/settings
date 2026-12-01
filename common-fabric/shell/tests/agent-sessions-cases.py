@@ -207,8 +207,10 @@ def build():
     commit past it, EK with uncommitted changes, and VA to VH and EZ, which
     are not repositories;
     cfs EM on origin's main and EJ; infra EP on a repository with no remote,
-    and E0; fbrc.social E0 and E1 on origin's main; contraptions; and the dogfood and
-    fishfood directories. Not on disk: cfs FG and EG."""
+    and E0; fbrc.social E0 and E1 on origin's main; the main worktrees of those
+    repositories and of weaver; contraptions; the dogfood and fishfood
+    directories; and land, which has no main worktree. Not on disk: cfs FG and
+    EG, and Deno's main worktree."""
     commonfabric = os.path.join(HOME, "dev", "commonfabric")
     repository(LABS, "upstream", ["EF", "1A", "2B", "EA", "EH", "EK", "EQ"])
     for code in ("EA", "EH"):
@@ -221,7 +223,7 @@ def build():
     repository(os.path.join(commonfabric, "fbrc.social"), "origin", ["E0", "E1"])
     for path in ("labs/VA", "labs/VB", "labs/V5", "labs/VC", "labs/VD", "labs/VE/src",
                  "labs/VF", "labs/VG", "labs/VH", "labs/EZ",
-                 "cfs/EJ", "infra/E0", "../contraptions", "dogfood/cfs",
+                 "cfs/EJ", "infra/E0", "weaver/root", "land", "../contraptions", "dogfood/cfs",
                  "fishfood/weaver/apple"):
         os.makedirs(os.path.join(commonfabric, path))
     hooks = os.path.join(HOME, ".claude", "hooks")
@@ -264,6 +266,13 @@ def build():
         "in-fishfood": running(43, "🧱 Works in a fishfood clone", cwd=os.path.join(
             commonfabric, "fishfood", "weaver", "apple")),
         "dogfood": running(44, "dogfood: 🧱 Update dogfood"),
+        "reads-cfs-1": running(45, "cfs: 💬 Review the routes"),
+        "reads-cfs-2": running(46, "CFS, labs: 💬 Review the routes again"),
+        "in-labs-root": running(47, "💬 Reads by directory", cwd=os.path.join(LABS, "root")),
+        "reads-dormant": desktop(48, "Infra: 💬 Reads the rules", records=FINISHED),
+        "reads-missing": running(49, "deno: 💬 Reads Deno"),
+        "stacked-main": running(50, "📚 (cfs, fbrc.social) Waits on repositories"),
+        "no-repository": running(51, "land: 💬 Names no repository"),
         "moved": desktop(18, "🧱 Moved away", cwd=os.path.join(HOME, "dev", "gone"),
                          lastActivityAt=idle, records=FINISHED),
         "long-tail": desktop(21, "🧱 Long tail", records=FINISHED + [
@@ -544,7 +553,7 @@ class Listing(unittest.TestCase):
             return {row["id"] for row in run("list", *argv)[0]}
         self.assertEqual(ids("--state", "📚"), {IDS["va"], IDS["stacked-dangling"],
                                                  IDS["waiting"], IDS["unlisted"],
-                                                 IDS["stacked-two"]})
+                                                 IDS["stacked-two"], IDS["stacked-main"]})
         self.assertEqual(ids("--mode", "bypassPermissions"), {IDS["dormant"]})
         self.assertEqual(ids("--grep", "GIZMO"), {IDS["unguarded"]})
         self.assertEqual(ids("--grep", "terraform|jinja"), {IDS["va"], IDS["vb"]})
@@ -668,6 +677,20 @@ class Show(unittest.TestCase):
             self.assertEqual(ids(query), {IDS["fishfood"], IDS["in-fishfood"]}, query)
         self.assertEqual(ids("dogfood"), {IDS["dogfood"]})
 
+    def test_by_main_worktree(self):
+        def ids(query):
+            return {row["id"] for row in run("show", "--worktree", query)[0]}
+        for query in ("labs", "~/dev/commonfabric/labs/root", os.path.join(LABS, "root", "docs")):
+            self.assertEqual(ids(query), {IDS["reads-cfs-2"], IDS["in-labs-root"]}, query)
+        self.assertEqual(ids("cfs"), {IDS["reads-cfs-1"], IDS["reads-cfs-2"],
+                                      IDS["stacked-main"]})
+        self.assertEqual(ids("infra"), {IDS["reads-dormant"]})
+        self.assertEqual(ids("weaver"), set())
+        [row], _ = run("show", "--session", IDS["reads-cfs-2"])
+        self.assertEqual((row["worktrees"], row["unrecognised"]), (["cfs", "labs"], []))
+        [row], _ = run("show", "--session", IDS["in-labs-root"])
+        self.assertEqual(row["worktrees"], ["labs"])
+
     def test_a_short_name_is_read_in_the_kind_given(self):
         self.assertEqual({row["id"] for row in run("show", "--worktree", "1a")[0]},
                          {IDS["digit"]})
@@ -682,6 +705,9 @@ class Show(unittest.TestCase):
                                       "'nowhere at all' names no worktree"),
                                      ("--worktree", "fishfood-1",
                                       "'fishfood-1' names no worktree"),
+                                     ("--worktree", "land", "'land' names no worktree"),
+                                     ("--worktree", "labs root",
+                                      "'labs root' names no worktree"),
                                      ("--session", "", "an ID cannot be empty"),
                                      ("--session", "local_", "an ID cannot be empty"),
                                      ):
@@ -740,7 +766,8 @@ class Worktrees(unittest.TestCase):
         self.assertEqual(set(self.trees), {"VA", "VB", "V5", "VC", "VD", "VE", "VF", "VG",
                                            "VH", "VZ", "EQ", "1A", "ℂEJ", "ℂFG", "ℂEG",
                                            "INFRAE0", "fbrc.social-E0", "contraptions",
-                                           "dogfood", "fishfood"})
+                                           "dogfood", "fishfood", "labs", "cfs", "infra",
+                                           "deno", "fbrc.social"})
 
     def test_holders_are_the_gates(self):
         live = gate.live_sessions()
@@ -760,6 +787,10 @@ class Worktrees(unittest.TestCase):
         self.assertEqual(self.trees["ℂFG"]["heldBy"], [])
         self.assertTrue(self.trees["fishfood"]["exists"])
         self.assertEqual(self.trees["dogfood"]["heldBy"], [ref(IDS["dogfood"])])
+        self.assertEqual(self.trees["labs"]["path"], os.path.join(LABS, "root"))
+        self.assertEqual({r["id"] for r in self.trees["cfs"]["heldBy"]},
+                         {IDS["reads-cfs-1"], IDS["reads-cfs-2"]})
+        self.assertEqual(self.trees["infra"]["dormantClaims"], [ref(IDS["reads-dormant"])])
 
     def test_query(self):
         rows, _ = run("worktrees", "VB", "labs V5", "EF")
@@ -788,8 +819,10 @@ class Check(unittest.TestCase):
             found.setdefault(row["problem"], []).append(row["text"])
         self.assertEqual(set(found), {"conflict", "missing", "unguarded", "unheld-base",
                                       "finished-base", "unrecognised", "unlisted-base",
-                                      "lost-folder"})
-        [missing] = found["missing"]
+                                      "lost-folder", "main-base"})
+        [missing_main] = [row for row in found["missing"] if row.startswith("deno ")]
+        self.assertIn(IDS["reads-missing"], missing_main)
+        [missing] = [row for row in found["missing"] if row != missing_main]
         self.assertIn('VZ is claimed by "VZ: 🧱 Gone worktree" (claude-desktop %s), but %s does '
                       'not exist' % (IDS["gone-worktree"], os.path.join(LABS, "VZ")), missing)
         conflicts = "\n".join(found["conflict"])
@@ -798,6 +831,7 @@ class Check(unittest.TestCase):
         self.assertNotIn("VB", conflicts)
         self.assertIn("fishfood is held by 2 sessions", conflicts)
         self.assertNotIn("dogfood is held", conflicts)
+        self.assertEqual(len(found["conflict"]), 3)
         self.assertEqual(len(found["unguarded"]), 1)
         self.assertIn("contraptions is claimed only by", found["unguarded"][0])
         bases = "\n".join(found["unheld-base"])
@@ -806,12 +840,19 @@ class Check(unittest.TestCase):
         self.assertIn('Waits on EQ" (claude-desktop %s) is stacked on EQ, which no session '
                       'claims\n' % IDS["stacked-two"], bases + "\n")
         self.assertNotIn("on VB", bases)
+        self.assertNotIn("Waits on repositories", bases)
+        self.assertEqual(found["main-base"], [
+            '"📚 (cfs, fbrc.social) Waits on repositories" (claude-desktop %s) is stacked on '
+            "%s, a main worktree, in which no session has work to wait for"
+            % (IDS["stacked-main"], base) for base in ("cfs", "fbrc.social")])
         [finished] = found["finished-base"]
         self.assertIn('Waits on landed work" (claude-desktop %s) is stacked on VC' % IDS["waiting"],
                       finished)
         self.assertIn(IDS["merged"], finished)
-        self.assertEqual(len(found["unrecognised"]), 1)
-        self.assertIn("lists `𝛌G3`, which is no worktree", found["unrecognised"][0])
+        unrecognised = "\n".join(sorted(found["unrecognised"]))
+        self.assertEqual(len(found["unrecognised"]), 2)
+        self.assertIn("lists `𝛌G3`, which is no worktree", unrecognised)
+        self.assertIn("lists `land`, which is no worktree", unrecognised)
         self.assertEqual(found["unlisted-base"], [
             '"📚 Android photos" (claude-desktop %s) is stacked, but its title lists no '
             "worktree it is stacked on" % IDS["unlisted"]])
@@ -1290,7 +1331,9 @@ class Graph(unittest.TestCase):
         edges = {(row["session"]["id"], row["base"]): row for row in run("graph")[0]}
         self.assertEqual(set(edges), {(IDS["va"], "VB"), (IDS["stacked-dangling"], "ℂFG"),
                                       (IDS["stacked-dangling"], "ℂEG"), (IDS["waiting"], "VC"),
-                                      (IDS["stacked-two"], "EQ"), (IDS["stacked-two"], "V5")})
+                                      (IDS["stacked-two"], "EQ"), (IDS["stacked-two"], "V5"),
+                                      (IDS["stacked-main"], "cfs"),
+                                      (IDS["stacked-main"], "fbrc.social")})
         self.assertEqual(edges[(IDS["stacked-two"], "V5")]["dormantClaims"], [ref(IDS["dormant"])])
         self.assertEqual(edges[(IDS["va"], "VB")]["heldBy"], [ref(IDS["vb"])])
         self.assertEqual(edges[(IDS["va"], "VB")]["session"], ref(IDS["va"]))

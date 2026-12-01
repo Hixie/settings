@@ -19,20 +19,18 @@ session, through `~/dev/contraptions/iterm-run`.
 | none | any | >1 | `D0: REVIEW (N commits)`, `SQUASH` | runs `cd WORKTREE; c --separate`; SQUASH sends the session "squash" or "squash D0" |
 | listed | not ✅ | >0 | `D0: OPEN PR #P` | opens the pull request with `open` |
 | listed | ✅ | 1 | `D0: MERGE REVIEW (PR #P)` | runs `cd WORKTREE; c` |
-| listed | ✅ | 2 | `D0: MERGE REVIEW (PR #P)`, `NEW (1 commit)` | runs `cd WORKTREE; d`; NEW runs `cd WORKTREE; c B..Z` |
-| listed | ✅ | >2 | `D0: MERGE REVIEW (PR #P)`, `NEW (N-1 commits)`, `EACH` | runs `cd WORKTREE; d`; NEW runs `cd WORKTREE; c B..Z`; EACH runs `cd WORKTREE; c B..Z --separate` |
+| listed | ✅ | >1 | `D0: MERGE REVIEW (PR #P)`, `NEW (N-1 commit[s])`, `EACH` | runs `cd WORKTREE; d`; NEW runs `cd WORKTREE; c B..Z`; EACH runs `cd WORKTREE; c A..Z --separate` |
 
-B and Z are the second-oldest and newest of the N commits. MERGE REVIEW shows
-the only commit or, when N is more than 1, the combined diff of the branch
-since it left the main branch, without the main branch's changes that the
-branch has merged. That diff, from `d`, leaves out changes in the amount of
-whitespace. When N is more than 1, a dim `NEW` button beside it shows the
-commits after the oldest one together. When N is more than 2, a dim `EACH`
-button after that shows those same commits one at a time. Without a pull
-request and with more than one commit, a dim `SQUASH` button beside REVIEW
-sends the session the message "squash", as if typed at the prompt. A worktree
-with no commits of its own offers OPEN WORKTREE whatever pull request is listed
-for its branch.
+A, B, and Z are the oldest, second-oldest, and newest of the N commits. MERGE
+REVIEW shows the only commit or, when N is more than 1, the combined diff of
+the branch since it left the main branch, without the main branch's changes
+that the branch has merged. That diff, from `d`, leaves out changes in the
+amount of whitespace. When N is more than 1, a dim `NEW` button beside it shows
+the commits after the oldest one together, and a dim `EACH` button after that
+shows all N commits one at a time. Without a pull request and with more than
+one commit, a dim `SQUASH` button beside REVIEW sends the session the message
+"squash", as if typed at the prompt. A worktree with no commits of its own
+offers OPEN WORKTREE whatever pull request is listed for its branch.
 
 When merging the N commits into the main branch would conflict, every row of
 the table above except OPEN WORKTREE also has a dim `REBASE` button, after any

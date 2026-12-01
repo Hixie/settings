@@ -254,19 +254,18 @@ async function inspect(
     return offer(`OPEN PR #${pr.number}`, { kind: 'run', argv: ['open', `https://github.com/${pr.repo}/pull/${pr.number}`] })
   }
   // MERGE REVIEW shows the only commit, or the branch's whole diff. NEW shows
-  // the commits after the oldest one together, and EACH shows them one at a
-  // time when there is more than one.
+  // the commits after the oldest one together, and EACH shows every commit
+  // one at a time.
   const label = `MERGE REVIEW (PR #${pr.number})`
   if (n === 1) {
     return offer(label, inTerminal('c'))
   }
   const added = n - 1
-  const range = `c ${commits[1]}..${commits[added]}`
   return offer(
     label,
     inTerminal('d'),
-    { label: `NEW (${added} ${added === 1 ? 'commit' : 'commits'})`, action: inTerminal(range) },
-    ...(added > 1 ? [{ label: 'EACH', action: inTerminal(`${range} --separate`) }] : []),
+    { label: `NEW (${added} ${added === 1 ? 'commit' : 'commits'})`, action: inTerminal(`c ${commits[1]}..${commits[added]}`) },
+    { label: 'EACH', action: inTerminal(`c ${commits[0]}..${commits[added]} --separate`) },
   )
 }
 

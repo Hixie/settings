@@ -3,28 +3,31 @@
 
 Reads the hook payload on stdin and writes a PreToolUse decision on stdout. A
 start_session call is allowed when the session prompt opens by naming the
-worktree the new session is to work in, that worktree passes the checks below,
-and the new session's title is a session title whose list of worktrees includes
-that worktree. Two calls carry no prompt. One is an offer, which asks the user
-before any brief is written; it is allowed when every worktree its title names
-passes the checks. The other starts a proposal by its ID alone, and is allowed,
-because the prompt and title of a proposal were checked when it was proposed.
-The call that sends the brief for an accepted offer names the offer by its ID
-and carries no title. By then the app has opened the offer's session under the
-offer's title. While that session waits for its brief, it does not count as
-holding the worktree, and the brief must name a worktree that its title names,
-when its title names any besides main worktrees. Every other call is denied, and
-the denial names the file that holds the session-spawning instructions.
+worktree the new session is to work in, the new session's title is a session
+title whose list of worktrees includes that worktree, and every worktree in that
+list passes the checks below. Two calls carry no prompt. One is an offer, which
+asks the user before any brief is written; it is allowed when every worktree its
+title names passes the checks. The other starts a proposal by its ID alone, and
+is allowed when every worktree its card's title names passes the checks other
+than the one for cards. The call that sends the brief for an accepted offer
+names the offer by its ID and carries no title. By then the app has opened the
+offer's session under the offer's title. While that session waits for its brief,
+it does not count as holding the worktree, cards do not count either, and the
+brief must name a worktree that the session's title names, when it names any
+besides main worktrees. Every other call is denied, and the denial names the file that holds the
+session-spawning instructions.
 """
 
 import functools
 import glob
 import json
+import math
 import os
 import re
 import sqlite3
 import subprocess
 import sys
+import time
 from collections import namedtuple
 from contextlib import closing
 
@@ -33,14 +36,21 @@ DEV = os.path.join(HOME, "dev")
 CLAUDE_DIR = os.path.join(HOME, ".claude")
 COMMONFABRIC = os.path.join(DEV, "commonfabric")
 CODEX_STATE = os.path.join(HOME, ".codex", "state_*.sqlite")
-# The desktop app's record of each session, as local_<id>.json.
+# Where the desktop app keeps its record of each session, as
+# <account>/<org>/local_<id>.json.
 APP_SESSIONS = os.path.join(HOME, "Library", "Application Support", "Claude",
-                            "claude-code-sessions", "*", "*")
+                            "claude-code-sessions")
+UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 
 # A session that can hold a worktree: its ID, working directory, title, a
 # description of what kind of session it is, and, for a desktop app session,
 # the app's ID for it.
 Session = namedtuple("Session", "id cwd title description host")
+
+# A card on which a session proposes a new session and which awaits the user's
+# answer: its ID, the title and prompt of the new session, and the app's ID for
+# the proposing session and that session's title.
+Card = namedtuple("Card", "id title prompt host proposer")
 
 # A worktree code: one or two letters or digits, read as a base 36 number.
 CODE = r"[0-9A-Za-z]{1,2}"
@@ -169,7 +179,8 @@ the new session is to work in, and nothing else, in one of these forms:
 
 Choose the worktree by following the session-spawning instructions, then issue
 the start_session call again with that opening in place. Work that does not
-belong in any of these can waive these checks; the instructions say how."""
+belong in any of these can waive these checks; the instructions say how. To
+change a proposal that cannot be started, dismiss it and propose it again."""
 
 
 def opening(prompt):
@@ -429,20 +440,64 @@ def live_sessions():
     return claude_sessions() + codex_sessions()
 
 
+def app_files(name, directory=APP_SESSIONS):
+    """The paths of the desktop app's records whose file names match `name`.
+
+    The app keeps one directory per account and organization, named
+    <account>/<org> with a UUID for each. Directories beside those whose
+    names go on past the UUID, such as "<org>.superseded.XXXXXX" or
+    "<org>.before-recover.XXXXXXXX", hold copies set aside by account
+    switching or session recovery, and are left out.
+    """
+    return [path for path in sorted(glob.glob(
+                os.path.join(directory, "*", "*", name)))
+            if all(re.fullmatch(UUID, part)
+                   for part in path.split(os.sep)[-3:-1])]
+
+
+def read_record(path, marker=b""):
+    """The app record in a file, or {} when it cannot be read or does not
+    contain `marker`."""
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read()
+        record = json.loads(data) if marker in data else {}
+    except (OSError, ValueError):
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
 def app_record(session, directory=APP_SESSIONS):
     """The desktop app's record of a session, or {} when it has none that
     can be read."""
     if not session.host:
         return {}
-    for path in glob.glob(os.path.join(directory, "%s.json" % session.host)):
-        try:
-            with open(path, encoding="utf-8") as handle:
-                record = json.load(handle)
-        except (OSError, ValueError):
-            continue
-        if isinstance(record, dict):
-            return record
-    return {}
+    records = map(read_record, app_files(session.host + ".json", directory))
+    return next(filter(None, records), {})
+
+
+def record_cards(record):
+    """A Card for every card of the session in an app record that awaits the
+    user's answer: every one that has not expired, unless the session has
+    been archived."""
+    if record.get("isArchived"):
+        return []
+    now = time.time() * 1000
+    return [Card(card["id"], card["title"], card["prompt"],
+                 record["sessionId"], record.get("title") or "")
+            for card in record.get("backgroundTaskSuggestions") or []
+            if (card.get("expiresAt") or math.inf) > now]
+
+
+@functools.cache
+def pending_cards(directory=APP_SESSIONS):
+    """A Card for every card that awaits the user's answer.
+
+    The records are large, so only those with the name of the field that
+    lists cards are decoded."""
+    return [card for path in app_files("local_*.json", directory)
+            for card in record_cards(
+                read_record(path, b'"backgroundTaskSuggestions"'))]
 
 
 def awaiting_brief(sessions, caller, proposal, record=app_record):
@@ -494,11 +549,17 @@ def worktree_is_dirty(directory):
     return bool(result.stdout.strip())
 
 
-def check_worktree(payload, kind, name, directory, live, recipient=None):
+def check_worktree(payload, kind, name, directory, live, cards,
+                   recipient=None):
     """Deny the call unless a worktree is outside the range reserved for
     Codex, is not this session's, is held by no other of the sessions that
-    `live` lists than the one that is to receive the brief, and is
-    pristine. A main worktree, which sessions share, need only exist."""
+    `live` lists than the one that is to receive the brief, is named by no
+    card that `cards` lists and another session proposed, and is pristine.
+    A main worktree, which sessions share, need only exist.
+
+    This session's own cards are left out so that it can propose a session
+    again, or replace a proposal with a better one before it dismisses the
+    old one."""
     if name == MAIN:
         if not os.path.isdir(directory):
             deny("There is no directory %s." % directory)
@@ -518,10 +579,14 @@ def check_worktree(payload, kind, name, directory, live, recipient=None):
     if any(holds(s, kind, name, directory) for s in own):
         deny("%s is the worktree this session is working in. A new session "
              "must be given a different worktree." % here)
+    hosts = {s.host for s in own}
+    others += [Session(None, None, card.title, "pending card of the session "
+                       "\"%s\"," % (card.proposer or card.host), None)
+               for card in cards() if card.host not in hosts]
     holder = occupant(kind, name, directory, others)
     if holder:
         deny("%s is in use by %s. Pick a worktree that no session is "
-             "using." % (here, holder))
+             "using and no pending card names." % (here, holder))
     if worktree_is_dirty(directory):
         deny("%s has uncommitted changes, so it is not pristine. Pick a "
              "different worktree, or land the work already in this one "
@@ -529,21 +594,31 @@ def check_worktree(payload, kind, name, directory, live, recipient=None):
              "git stash." % here)
 
 
-def check(payload, live=live_sessions, record=app_record):
-    """Decide on the call a hook payload describes, given a function that
-    lists the live sessions and one that reads the app's record of a
-    session."""
+def check_title(payload, title, live, cards):
+    """Deny the call unless every worktree a title names passes the checks."""
+    for kind, name in sorted(title_worktrees(title)):
+        check_worktree(payload, kind, name, worktree_path(kind, name), live, cards)
+
+
+def check(payload, live=live_sessions, record=app_record, cards=pending_cards):
+    """Decide on the call a hook payload describes, given functions that
+    list the live sessions, read the app's record of a session, and list the
+    cards that await the user's answer."""
     tool_input = payload.get("tool_input") or {}
     prompt = tool_input.get("prompt") or ""
     title = tool_input.get("title") or ""
     proposal = tool_input.get("proposal_id")
     if not prompt.strip():
-        if tool_input.get("initiation") == "offer":
-            for kind, name in sorted(title_worktrees(title)):
-                check_worktree(payload, kind, name, worktree_path(kind, name),
-                               live)
-            allow()
         if proposal:
+            for card in cards():
+                if card.id == proposal:
+                    waiver = WAIVER.search(card.prompt)
+                    if waiver:
+                        waive(waiver.group(1))
+                    check_title(payload, card.title, live, list)
+            allow()
+        if tool_input.get("initiation") == "offer":
+            check_title(payload, title, live, cards)
             allow()
 
     waiver = WAIVER.search(prompt)
@@ -567,6 +642,7 @@ def check(payload, live=live_sessions, record=app_record):
     if kind == "path":
         if not os.path.isdir(directory):
             deny("There is no directory %s." % directory)
+        check_title(payload, title, live, cards)
         allow()
 
     here = label(kind, name)
@@ -574,7 +650,8 @@ def check(payload, live=live_sessions, record=app_record):
         caller = next((s for s in live() if s.id == payload.get("session_id")),
                       None)
         recipient = awaiting_brief(live(), caller, proposal, record)
-        check_worktree(payload, kind, name, directory, live, recipient)
+        check_worktree(payload, kind, name, directory, live,
+                       list if recipient else cards, recipient)
         offered = title_worktrees(recipient.title) if recipient else set()
         if (any(code != MAIN for _, code in offered)
                 and (kind, name) not in offered):
@@ -584,7 +661,6 @@ def check(payload, live=live_sessions, record=app_record):
                  % (here, recipient.title), None)
         allow()
 
-    check_worktree(payload, kind, name, directory, live)
     if (kind, name) not in title_worktrees(title):
         deny("The new session is to work in %s, so its title must be a "
              "session title that opens with \"%s: \", or with a "
@@ -594,6 +670,7 @@ def check(payload, live=live_sessions, record=app_record):
              % (here, identifier(kind, name), identifier(kind, name),
                 identifier(kind, name), title.strip() or "(empty)"), None)
 
+    check_title(payload, title, live, cards)
     allow()
 
 

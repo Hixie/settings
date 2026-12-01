@@ -29,7 +29,8 @@ only look as if they might.
 
 No live session is ever waiting for the brief of an offer that this file
 made, so the cases for briefs hand the gate made-up live sessions and app
-records directly, in this process. The cases for the dogfood and fishfood
+records directly, in this process. The cases for pending cards do the same with
+made-up cards. The cases for the dogfood and fishfood
 instances and for main worktrees do the same, with a gate that reads a made-up
 home directory.
 
@@ -50,6 +51,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from unittest import mock
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -137,9 +139,10 @@ def survey():
 
 def held(sessions, kind, name):
     """Whether a live session works in a worktree, by its title or its
-    working directory."""
+    working directory, or a pending card names it."""
     directory = gate.worktree_path(kind, name)
-    return any(gate.holds(session, kind, name, directory)
+    return any((kind, name) in gate.title_worktrees(card.title)
+               for card in gate.pending_cards()) or any(gate.holds(session, kind, name, directory)
                for session in sessions)
 
 
@@ -246,16 +249,17 @@ BRIEFS = [
 ]
 
 
-def judge(judging, sessions, cwd, tool_input):
+def judge(judging, sessions, cwd, tool_input, cards=()):
     """The decision of the gate `judging` on a call that PARENT makes from
-    `cwd`, made in this process with the given live sessions and the records
-    in RECORDS, as (decision, what it said)."""
+    `cwd`, made in this process with the given live sessions and pending cards
+    and the records in RECORDS, as (decision, what it said)."""
     payload = {"tool_input": tool_input, "cwd": cwd, "session_id": PARENT.id}
     written = io.StringIO()
     with contextlib.redirect_stdout(written):
         try:
             judging.check(payload, lambda: sessions,
-                          lambda session: RECORDS.get(session.host, {}))
+                          lambda session: RECORDS.get(session.host, {}),
+                          lambda: cards)
         except SystemExit:
             pass
     body = written.getvalue().strip()
@@ -267,6 +271,152 @@ def brief(sessions, prompt):
     "task_1"."""
     return judge(gate, sessions, "/", {"proposal_id": "task_1",
                                        "prompt": prompt + "\n\nDo it."})
+
+
+def card(title, id="task_9", host="local_other", prompt="Use cfs ZQ"):
+    return gate.Card(id, title, prompt, host, "ℂZP: 🐤 Propose")
+
+
+OTHERS = card(OFFER_TITLE)
+OWN = card(OFFER_TITLE, host="local_parent")
+WAIVED = OWN._replace(prompt="Task:\nDo it.\n\nWorktree checks waived: a reason.")
+HOLDER = gate.Session("holder", "/", "ℂZQ: 🧱 Work", "Claude session",
+                      "local_holder")
+OTHER = gate.Session("other", "/", "ℂZP: 🐤 Propose", "Claude session",
+                     "local_other")
+NAMED = ("cfs ZQ is in use by the pending card of the session \"ℂZP: 🐤 "
+         "Propose\", \"%s\"" % OFFER_TITLE)
+
+# Calls that PARENT makes while cards are pending, as the label, the cards,
+# the live sessions, the arguments of the call, and the phrase a denial must
+# carry ("" when the call is to be allowed).
+PROPOSE = {"initiation": "own_initiative", "prompt": "Use cfs ZQ\n\nDo it.",
+           "title": OFFER_TITLE}
+START = {"initiation": "user_asked", "proposal_id": "task_9"}
+CARDS = [
+    ("another session's", [OTHERS], [PARENT], PROPOSE, NAMED),
+    ("another session's, in a list", [card("ωZQ, ℂZQ: 🐞 Do it")], [PARENT],
+     PROPOSE, "cfs ZQ is in use by the pending card"),
+    ("another session's, caller not live", [OTHERS], [], PROPOSE, NAMED),
+    ("another session's, after its own", [OWN, OTHERS], [PARENT], PROPOSE, NAMED),
+    ("another live session's", [OTHERS], [PARENT, OTHER], PROPOSE, NAMED),
+    ("another worktree", [card("ℂZR: 🐞 Do it")], [PARENT], PROPOSE, ""),
+    ("no worktree", [card("🐞 Do it in ℂZQ")], [PARENT], PROPOSE, ""),
+    ("none", [], [PARENT], PROPOSE, ""),
+    ("its own", [OWN], [PARENT], PROPOSE, ""),
+    ("its own, user asked", [OWN], [PARENT],
+     {**PROPOSE, "initiation": "user_asked"}, ""),
+    ("main worktree", [card("cfs: 💬 Read")], [PARENT],
+     {"prompt": "Use labs\n\nRead.", "title": "labs: 💬 Read"}, ""),
+    ("waived call", [OTHERS], [PARENT],
+     {**PROPOSE, "prompt": "Do it.\n\nWorktree checks waived: a reason."}, ""),
+    ("offer, another session's", [OTHERS], [PARENT],
+     {"initiation": "offer", "title": OFFER_TITLE}, NAMED),
+    ("offer, its own", [OWN], [PARENT],
+     {"initiation": "offer", "title": OFFER_TITLE}, ""),
+    ("brief, another session's", [OTHERS._replace(id="task_2")], [PARENT, WAITING],
+     {"proposal_id": "task_1", "prompt": "Use cfs ZQ\n\nDo it."}, ""),
+    ("brief, no session waiting, another session's", [OTHERS], [PARENT],
+     {"proposal_id": "task_1", "prompt": "Use cfs ZQ\n\nDo it."}, NAMED),
+    ("brief, its own offer's", [OWN._replace(id="task_1")], [PARENT, WAITING],
+     {"proposal_id": "task_1", "prompt": "Use cfs ZQ\n\nDo it."}, ""),
+    ("start, held, as an offer", [OWN], [PARENT, HOLDER],
+     {**START, "initiation": "offer"}, "cfs ZQ is in use by"),
+    ("start, free", [OWN], [PARENT], START, ""),
+    ("start, caller not live", [OTHERS], [], START, ""),
+    ("start, held", [OWN], [PARENT, HOLDER], START,
+     "cfs ZQ is in use by the Claude session \"ℂZQ: 🧱 Work\""),
+    ("start, held, waived", [WAIVED], [PARENT, HOLDER], START, ""),
+    ("start, named by another's card too",
+     [OWN, OTHERS._replace(id="task_2")], [PARENT], START, ""),
+    ("start, in its own worktree", [OWN],
+     [PARENT._replace(title="ℂZQ: 🧱 Work")], START, "this session is working in"),
+    ("title's other worktree held", [], [PARENT, HOLDER],
+     {**PROPOSE, "prompt": "Use weaver ZQ\n\nDo it.", "title": "ωZQ, ℂZQ: 🐞 Do it"},
+     "cfs ZQ is in use by"),
+    ("title's other worktree named", [OTHERS], [PARENT],
+     {**PROPOSE, "prompt": "Use weaver ZQ\n\nDo it.", "title": "ωZQ, ℂZQ: 🐞 Do it"},
+     NAMED),
+    ("path, title's worktree held", [], [PARENT, HOLDER],
+     {**PROPOSE, "prompt": "Use ~/dev\n\nDo it."}, "cfs ZQ is in use by"),
+    ("same code, another repository", [card("ZQ: 🐞 Do it")], [PARENT], PROPOSE, ""),
+    ("start, second worktree held",
+     [card("ωZQ, ℂZQ: 🐞 Do it", host="local_parent")], [PARENT, HOLDER], START,
+     "cfs ZQ is in use by"),
+    ("start, another card's worktree held",
+     [OTHERS._replace(id="task_2"), card("ℂZR: 🐞 Do it", host="local_parent")],
+     [PARENT, HOLDER], START, ""),
+    ("start, names no worktree", [card("🐞 Do it", host="local_parent")],
+     [PARENT, HOLDER], START, ""),
+    ("start, card gone", [], [PARENT, HOLDER], START, ""),
+]
+
+
+def card_cases():
+    """Each case for pending cards, as (label, whether the gate decided it
+    the way it should, what it said)."""
+    for label, cards, sessions, tool_input, phrase in CARDS:
+        decision, detail = judge(gate, sessions, "/", tool_input, cards)
+        expected = ("WAIVE" if "waived" in label else "DENY" if phrase
+                    else "ALLOW")
+        yield (label, decision == expected and phrase in detail,
+               "%-6s %s" % (decision, detail))
+
+
+def cards_read():
+    """Whether the gate reads the pending cards from the app's records:
+    those that have not expired, of sessions that have not been archived,
+    and not from a copy of a record set aside beside it."""
+    soon = time.time() * 1000 + 3600000
+    open_card = {"id": "task_open", "title": "ℂZQ: 🐞 Do it", "prompt": "Use cfs ZQ",
+                 "expiresAt": soon}
+    org = "/".join(["a23bb978-92b8-47e3-9506-13ebf22aa322",
+                    "1fa7757f-90cc-4983-affb-240281cd95d2"])
+    records = [
+        (org, "local_a", {"title": "A", "backgroundTaskSuggestions": [
+            open_card, {"id": "task_old", "title": "ℂZR: 🐞 Old",
+                        "prompt": "Use cfs ZR", "expiresAt": soon - 7200000},
+            {"id": "task_undated", "title": "ℂZS: 🐞 No date",
+             "prompt": "Use cfs ZS"}]}),
+        (org, "local_b", {"isArchived": True, "backgroundTaskSuggestions": [
+            {**open_card, "id": "task_archived"}]}),
+        (org, "local_c", {"title": "C"}),
+        (org + ".superseded.Ab12Cd", "local_a", {
+            "backgroundTaskSuggestions": [{**open_card, "id": "task_copy"}]}),
+    ]
+    with tempfile.TemporaryDirectory() as directory:
+        for folder, host, record in records:
+            path = os.path.join(directory, folder, host + ".json")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({"sessionId": host, **record}, handle)
+        with open(os.path.join(directory, org, "local_bad.json"), "w",
+                  encoding="utf-8") as handle:
+            handle.write('{"backgroundTaskSuggestions": [')
+        found = gate.pending_cards(directory)
+    return found == [
+        gate.Card("task_open", "ℂZQ: 🐞 Do it", "Use cfs ZQ", "local_a", "A"),
+        gate.Card("task_undated", "ℂZS: 🐞 No date", "Use cfs ZS", "local_a", "A")]
+
+
+def card_file_denies():
+    """Whether the hook, run in a made-up home directory as the harness runs
+    it, denies a call for a worktree that a card on disk names, and allows
+    one for another worktree."""
+    with tempfile.TemporaryDirectory() as home:
+        os.makedirs(os.path.join(home, "dev", "commonfabric", "cfs", "root"))
+        path = os.path.join(home, "Library", "Application Support", "Claude",
+                            "claude-code-sessions",
+                            "a23bb978-92b8-47e3-9506-13ebf22aa322",
+                            "1fa7757f-90cc-4983-affb-240281cd95d2", "local_a.json")
+        os.makedirs(os.path.dirname(path))
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"sessionId": "local_a", "backgroundTaskSuggestions": [
+                {"id": "task_1", "title": OFFER_TITLE, "prompt": "Use cfs ZQ"}]},
+                handle)
+        with mock.patch.dict(os.environ, HOME=home):
+            return [run("Use cfs %s" % name, home, title="ℂ%s: ⚙️ Do it" % name)[0]
+                    for name in ("ZQ", "ZR")] == ["DENY", "ALLOW"]
 
 
 def worker(title, cwd="/"):
@@ -327,7 +477,7 @@ def instance_cases():
              [worker("🐤 Update", os.path.join(fishfood, "weaver", "apple"))],
              "Use fishfood", used),
             ("other instance held", [worker("dogfood: 🐤 Update")],
-             "Use fishfood", ""),
+             "Use fishfood", "", "fishfood: ⚙️ Do it"),
             ("session beside it", [worker("🐤 Update", commonfabric),
                                    worker("🐤 Update", fishfood + "s")],
              "Use fishfood", ""),
@@ -336,7 +486,7 @@ def instance_cases():
             ("uncommitted changes in a clone", [], "Use dogfood", ""),
             ("repository, free", [], "Use settings", ""),
             ("uncommitted changes in a repository", [], "Use contraptions",
-             "uncommitted changes"),
+             "uncommitted changes", "contraptions: ⚙️ Do it"),
             ("with a code", [], "Use fishfood-E0",
              "does not open by naming a worktree"),
             ("misspelled", [], "Use fishfoods",
@@ -447,11 +597,11 @@ def main_worktree_cases():
              "does not open by naming a worktree"),
             ("repository and code that read as a repository, held",
              [worker("fab: 💬 Read", os.path.join(commonfabric, "fab", "UI"))],
-             "Use fab UI", "fab UI is in use by"),
+             "Use fab UI", "is to work in fab UI"),
             ("as a code", [], "Use labs root",
              "names a labs worktree as \"root\""),
             ("worktree beside it held", [worker("G7: 🧱 Work")], "Use labs",
-             ""),
+             "", "labs: ⚙️ Do it"),
             ("worktree held, main worktree read",
              [reader, worker("G7: 🧱 Work")], "Use labs G7",
              "in use by the Claude session \"G7: 🧱 Work\""),
@@ -513,21 +663,28 @@ def paths_through_linked_home():
 
 def app_records_read():
     """Whether the gate reads an app record that is well formed, and reads
-    a missing, malformed or non-object record as no record."""
+    a missing, malformed or non-object record, or a copy set aside beside
+    the app's records, as no record."""
     with tempfile.TemporaryDirectory() as directory:
-        os.makedirs(os.path.join(directory, "a", "b"))
+        org = os.path.join(directory, "a23bb978-92b8-47e3-9506-13ebf22aa322",
+                           "1fa7757f-90cc-4983-affb-240281cd95d2")
+        os.makedirs(org)
+        os.makedirs(org + ".superseded.Ab12Cd")
+        with open(os.path.join(org + ".superseded.Ab12Cd", "local_copy.json"),
+                  "w", encoding="utf-8") as handle:
+            handle.write('{"spawnedFrom": {}}')
         for host, text in (("local_good", '{"spawnedFrom": {}}'),
                            ("local_bad", '{"spawnedFrom": '),
-                           ("local_list", "[]")):
-            with open(os.path.join(directory, "a", "b", host + ".json"),
-                      "w", encoding="utf-8") as handle:
+                           ("local_list", "[1]")):
+            with open(os.path.join(org, host + ".json"), "w",
+                      encoding="utf-8") as handle:
                 handle.write(text)
-        pattern = os.path.join(directory, "*", "*")
-        read = {host: gate.app_record(WAITING._replace(host=host), pattern)
+        read = {host: gate.app_record(WAITING._replace(host=host), directory)
                 for host in ("local_good", "local_bad", "local_list",
-                             "local_missing", None)}
+                             "local_copy", "local_missing", None)}
     return read == {"local_good": {"spawnedFrom": {}}, "local_bad": {},
-                    "local_list": {}, "local_missing": {}, None: {}}
+                    "local_list": {}, "local_copy": {}, "local_missing": {},
+                    None: {}}
 
 
 def names_in(kind):
@@ -962,6 +1119,18 @@ def main():
         print("%-4s main worktree, %-30s -> %s" % (
             "ok" if good else "FAIL", label,
             str(detail).replace("\n", " ")[:80]))
+    for label, good, detail in card_cases():
+        wrong += 0 if good else 1
+        print("%-4s card, %-39s -> %s" % ("ok" if good else "FAIL", label,
+                                          detail.replace("\n", " ")[:80]))
+    good = card_file_denies()
+    wrong += 0 if good else 1
+    print("%-4s a card on disk denies its worktree to another session"
+          % ("ok" if good else "FAIL"))
+    good = cards_read()
+    wrong += 0 if good else 1
+    print("%-4s cards that have expired or belong to archived sessions are "
+          "left out" % ("ok" if good else "FAIL"))
     good = codex_threads_read()
     wrong += 0 if good else 1
     print("%-4s Codex threads that hold worktrees leave out subagents' threads"

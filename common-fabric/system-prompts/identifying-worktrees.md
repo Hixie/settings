@@ -85,11 +85,11 @@ Some repositories have specific guidelines for selecting worktrees, see notably 
 10-9Z for Codex, and two-character worktrees in the range E0-VZ for Claude.
 
 `~/bin/agent-sessions free REPO --harness HARNESS [--prefix X]` lists the worktrees of REPO that no session claims 
-or is stacked on, that have no uncommitted changes, and whose checked-out commit is on the main branch as last 
-fetched, keeping only the codes set aside for HARNESS (`claude` or `codex`), and, with `--prefix`, only those that 
-start with X. Take X from the repository's guidelines above, and leave `--prefix` out when they name no single 
-prefix. `~/bin/agent-sessions show --worktree XX` lists the sessions that claim worktree XX or are stacked on it. 
-See [agent-sessions](agent-sessions.md).
+or is stacked on and that no pending card names, that have no uncommitted changes, and whose checked-out commit is on 
+the main branch as last fetched, keeping only the codes set aside for HARNESS (`claude` or `codex`), and, with 
+`--prefix`, only those that start with X. Take X from the repository's guidelines above, and leave `--prefix` out 
+when they name no single prefix. `~/bin/agent-sessions worktrees XX` lists the sessions that claim worktree XX or 
+are stacked on it, and the pending cards that name it. See [agent-sessions](agent-sessions.md).
 
 
 ## Creating worktrees

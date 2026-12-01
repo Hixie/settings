@@ -148,6 +148,12 @@ def desktop(n, title, folder=ORG, account=ACCOUNT, records=None, **fields):
     return sid
 
 
+def card(task, title, **fields):
+    """A card that proposes a session, as the app records it."""
+    return {"id": task, "title": title, "prompt": "Task:\nUse it.",
+            "expiresAt": NOW_MS + HOUR_MS, **fields}
+
+
 def process(n, sid, title, cwd, status="idle"):
     """A running process for a session, and Claude Code's file for it."""
     child = subprocess.Popen([os.path.join(HOME, "bin", "claude-fixture")],
@@ -203,7 +209,7 @@ def repository(parent, remote, worktrees):
 
 
 def build():
-    """Worktrees: labs EF, 1A, 2B and EQ on upstream's main, EA and EH one
+    """Worktrees: labs EF, 1A, 2B, EN and EQ on upstream's main, EA and EH one
     commit past it, EK with uncommitted changes, and VA to VH and EZ, which
     are not repositories;
     cfs EM on origin's main and EJ; infra EP on a repository with no remote,
@@ -212,7 +218,7 @@ def build():
     directories; and land, which has no main worktree. Not on disk: cfs FG and
     EG, and Deno's main worktree."""
     commonfabric = os.path.join(HOME, "dev", "commonfabric")
-    repository(LABS, "upstream", ["EF", "1A", "2B", "EA", "EH", "EK", "EQ"])
+    repository(LABS, "upstream", ["EF", "1A", "2B", "EA", "EH", "EK", "EN", "EQ"])
     for code in ("EA", "EH"):
         git("-C", os.path.join(LABS, code), "commit", "-q", "--allow-empty", "-m", "unlanded")
     # An origin whose main branch has EH's commit, which upstream's does not.
@@ -273,6 +279,21 @@ def build():
         "reads-missing": running(49, "deno: 💬 Reads Deno"),
         "stacked-main": running(50, "📚 (cfs, fbrc.social) Waits on repositories"),
         "no-repository": running(51, "land: 💬 Names no repository"),
+        "proposes": running(52, "🐤 Proposes work", backgroundTaskSuggestions=[
+            card("task_held", "VG: 🐞 Take a held worktree"),
+            card("task_free", "EN, INFRAEN: 🐞 Take free worktrees"),
+            card("task_twice", "ℂEN: 🐞 Take a worktree"),
+            card("task_own_1", "EO: 🐞 Propose it"),
+            card("task_own_2", "EO: 🐝 Propose it again"),
+            card("task_main", "fbrc.social: 🐞 Read the jobs"),
+            card("task_none", "🐞 Think"),
+            card("task_expired", "EF: 🐞 Too late", expiresAt=NOW_MS - HOUR_MS)]),
+        "proposes-dormant": desktop(53, "🐤 Proposes the same work", records=FINISHED,
+                                    backgroundTaskSuggestions=[
+                                        card("task_again", "ℂEN: 🐞 Take it too")]),
+        "proposed-archived": desktop(54, "🪻 Proposed work once", isArchived=True,
+                                     backgroundTaskSuggestions=[
+                                         card("task_archived", "2B: 🐞 Never started")]),
         "moved": desktop(18, "🧱 Moved away", cwd=os.path.join(HOME, "dev", "gone"),
                          lastActivityAt=idle, records=FINISHED),
         "long-tail": desktop(21, "🧱 Long tail", records=FINISHED + [
@@ -677,6 +698,16 @@ class Show(unittest.TestCase):
             self.assertEqual(ids(query), {IDS["fishfood"], IDS["in-fishfood"]}, query)
         self.assertEqual(ids("dogfood"), {IDS["dogfood"]})
 
+    def test_cards_are_facts_and_not_claims(self):
+        def ids(query):
+            return {row["id"] for row in run("show", "--worktree", query)[0]}
+        self.assertEqual(ids("EN"), set())
+        self.assertEqual(ids("VG"), {IDS["terminal-2"]})
+        [row], _ = run("show", "--session", IDS["proposes-dormant"])
+        self.assertEqual(row["cards"], [{"id": "task_again", "title": "ℂEN: 🐞 Take it too"}])
+        [row], _ = run("show", "--all", "--session", IDS["proposed-archived"])
+        self.assertEqual(row["cards"], [])
+
     def test_by_main_worktree(self):
         def ids(query):
             return {row["id"] for row in run("show", "--worktree", query)[0]}
@@ -765,7 +796,7 @@ class Worktrees(unittest.TestCase):
     def test_claimed_worktrees(self):
         self.assertEqual(set(self.trees), {"VA", "VB", "V5", "VC", "VD", "VE", "VF", "VG",
                                            "VH", "VZ", "EQ", "1A", "ℂEJ", "ℂFG", "ℂEG",
-                                           "INFRAE0", "fbrc.social-E0", "contraptions",
+                                           "EN", "EO", "INFRAEN", "ℂEN", "INFRAE0", "fbrc.social-E0", "contraptions",
                                            "dogfood", "fishfood", "labs", "cfs", "infra",
                                            "deno", "fbrc.social"})
 
@@ -791,6 +822,24 @@ class Worktrees(unittest.TestCase):
         self.assertEqual({r["id"] for r in self.trees["cfs"]["heldBy"]},
                          {IDS["reads-cfs-1"], IDS["reads-cfs-2"]})
         self.assertEqual(self.trees["infra"]["dormantClaims"], [ref(IDS["reads-dormant"])])
+
+    def test_cards(self):
+        def cards(worktree):
+            return [(row["id"], row["session"]) for row in self.trees[worktree]["cards"]]
+        proposer, dormant = ref(IDS["proposes"]), ref(IDS["proposes-dormant"])
+        self.assertEqual(cards("VG"), [("task_held", proposer)])
+        self.assertEqual(cards("EN"), [("task_free", proposer)])
+        self.assertEqual(cards("INFRAEN"), [("task_free", proposer)])
+        self.assertEqual(cards("ℂEN"), [("task_twice", proposer), ("task_again", dormant)])
+        self.assertEqual(cards("fbrc.social"), [("task_main", proposer)])
+        self.assertEqual(cards("VA"), [])
+        self.assertEqual(self.trees["EN"]["heldBy"], [])
+        self.assertFalse(self.trees["INFRAEN"]["exists"])
+        self.assertNotIn("EF", self.trees)
+        self.assertNotIn("2B", self.trees)
+        self.assertIn('EN  %s\n  named by the pending card "EN, INFRAEN: 🐞 Take free '
+                      'worktrees" (task_free) of "🐤 Proposes work" (claude-desktop %s)\n'
+                      % (os.path.join(LABS, "EN"), IDS["proposes"]), text("worktrees", "EN"))
 
     def test_query(self):
         rows, _ = run("worktrees", "VB", "labs V5", "EF")
@@ -819,7 +868,13 @@ class Check(unittest.TestCase):
             found.setdefault(row["problem"], []).append(row["text"])
         self.assertEqual(set(found), {"conflict", "missing", "unguarded", "unheld-base",
                                       "finished-base", "unrecognised", "unlisted-base",
-                                      "lost-folder", "main-base"})
+                                      "lost-folder", "main-base", "card-conflict"})
+        held, twice = sorted(found["card-conflict"])
+        self.assertIn('VG is held by "VG: 🧱 Terminal two"', held)
+        self.assertIn('; named by the pending card "VG: 🐞 Take a held worktree"', held)
+        self.assertIn('ℂEN is named by the pending card "ℂEN: 🐞 Take a worktree" (task_twice) '
+                      'of "🐤 Proposes work" (claude-desktop %s); the pending card '
+                      '"ℂEN: 🐞 Take it too" (task_again)' % IDS["proposes"], twice)
         [missing_main] = [row for row in found["missing"] if row.startswith("deno ")]
         self.assertIn(IDS["reads-missing"], missing_main)
         [missing] = [row for row in found["missing"] if row != missing_main]
@@ -877,9 +932,10 @@ class Check(unittest.TestCase):
 
 class Free(unittest.TestCase):
     def test_free_worktrees(self):
-        # 1A is claimed, EQ has a session stacked on it, EK has uncommitted
-        # changes, EA and EH are not on upstream's main, and EZ is not a
-        # repository.
+        # 1A is claimed, EQ has a session stacked on it, EN is named by a
+        # pending card, EK has uncommitted changes, EA and EH are not on upstream's main, and EZ is not a
+        # repository. EF is named by an expired card and 2B by an archived
+        # session's card, which are not pending.
         rows, code = run("free", "labs")
         self.assertEqual(code, 0)
         self.assertEqual([(row["worktree"], row["branch"], row["landed"]) for row in rows],

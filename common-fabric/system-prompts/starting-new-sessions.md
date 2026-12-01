@@ -106,15 +106,16 @@ in, and nothing else, e.g.:
 
 A path into one of the worktrees above is checked as that worktree.
 
-The gate also checks that it is outside the range reserved for Codex: worktree codes that start with a digit.
-
-Every worktree then goes through three more checks. It must not be the worktree the current session is working in. 
-No other session may be working in it, where the sessions are the running Claude Code sessions and the Codex 
-threads that have not been archived. Its working tree must have no uncommitted changes; the gate does not 
-check the clones in dogfood and fishfood for that. A session counts as working in a worktree when the worktree list 
-at the start of its session title names it, or when the session's working directory is inside the worktree. 
-Sessions mostly stay in the directory they were started in, so the title is usually the only record of where a 
-session works.
+The worktree, and any other that the `title` lists, must be outside the range reserved for Codex, worktree codes 
+that start with a digit, and goes through four more checks. It must not be the worktree the current session is 
+working in. No other session may be working in it, where the sessions are the running Claude Code sessions and the 
+Codex threads that have not been archived. No pending card that another session proposed may name it in the title 
+of the proposed session; a card is pending until the user answers it, it expires, or the session that proposed it 
+is archived. Your own cards do not count, so you can repropose or replace them. Its working tree must have no 
+uncommitted changes; the gate does not check the clones in dogfood and fishfood for that. A session counts as 
+working in a worktree when the worktree list at the start of its session title names it, or when the session's 
+working directory is inside the worktree. Sessions mostly stay in the directory they were started in, so the title 
+is usually the only record of where a session works.
 
 A worktree need not exist, because the session that is given it creates it. A main worktree, or a directory given 
 by its path, must exist.
@@ -123,15 +124,18 @@ Of the checks above, only that it exists applies to a main worktree, which any n
 
 The gate also verifies the `title` matches the rules described earlier.
 
-Two calls carry no prompt. The gate allows an offer when every worktree its title names passes the checks 
-above. It allows a call that starts an `own_initiative` proposal by its `proposal_id` alone, because that 
-proposal's prompt and title were checked when it was proposed.
+Two calls carry no prompt. The gate allows an offer when every worktree its title names passes the checks above. 
+It allows a call that starts an `own_initiative` proposal by its `proposal_id` alone when every worktree the 
+card's title names still passes the checks other than the one for cards, unless the card's prompt waives them. If 
+it denies that call, dismiss the proposal and propose it again with another worktree. The user can also start a 
+card by clicking it, which makes no tool call for the gate to check.
 
 The call that sends the brief for an accepted offer carries a prompt and a `proposal_id` but no title. By the time 
 it is made, the app has already opened the offer's session under the offer's title, so that session holds the 
 worktree through its title. The gate finds that session through the app's record of the offer. While that session 
-still has the offer's title, the gate does not count it as holding the worktree, and checks the worktree the 
-prompt names against the offer's title instead, when that title names any worktree other than a main worktree.
+still has the offer's title, the gate does not count it as holding the worktree, ignores pending cards, and checks 
+the worktree the prompt names against the offer's title instead, when that title names any worktree other than a 
+main worktree.
 
 Waive the checks for this call only when the gate names the offer's own session as holding the worktree. That 
 happens when the session has already changed its title, for example because the user typed into it before the 

@@ -50,8 +50,8 @@ Each option can be given more than once, and `show` prints every session that an
 `--harness`, a name picks out only the sessions in that harness, so a name that picks out only sessions in other
 harnesses picks out none. `show` exits with status 1, after printing what it found, if a name picks out none. The
 facts include the session's permission mode, model, working directory, process ID and status, the session that
-started it, its earlier titles, the desktop app's summary of its last turn, the paths of its transcripts, and how
-its last turn ended (see `wake`).
+started it, its earlier titles, its pending cards, the desktop app's summary of its last turn, the paths of its
+transcripts, and how its last turn ended (see `wake`).
 
 `search REGEX` lists the sessions, archived ones included, in whose messages a regular expression matches, ignoring
 case. The messages are those that a person typed into the session and those that the session's agent wrote; tool
@@ -65,14 +65,16 @@ It lists the 20 sessions with the newest matches; `--limit N` changes that, and 
 searches the transcripts of every session this tool knows of in seconds, with ripgrep (`rg`) finding the lines that
 could match, so it needs ripgrep.
 
-`worktrees` prints each worktree that a session claims, its path, whether it exists, which sessions hold it, which
-sessions with no running process claim it, and which sessions are stacked on it. Name worktrees to print only
-those, whether or not a session claims them.
+`worktrees` prints each worktree that a session claims or a pending card names, its path, whether it exists, which
+sessions hold it, which sessions with no running process claim it, which cards name it, and which sessions are
+stacked on it. Name worktrees to print only those, whether or not a session claims them.
 
 `check` prints what is wrong with the sessions' claims on worktrees, and exits with status 1 when there is
 anything:
 
 - `conflict`: two or more sessions hold the same worktree.
+- `card-conflict`: a pending card names a worktree that a session claims or that another session's pending
+  card names.
 - `missing`: a session claims a worktree whose directory does not exist.
 - `unguarded`: the only sessions that claim a worktree have no running process. The spawn gate does not count such
   sessions, so it would let a new session take the worktree.
@@ -90,15 +92,15 @@ A repository's main worktree is reported only as `missing` or `main-base`, since
 once.
 
 `free REPOSITORY` prints the worktrees of a repository that no session uses: no current session claims them or is
-stacked on them, they have no uncommitted changes, and the commit they have checked out is on the repository's main
-branch, as last fetched (upstream's when the repository has an upstream remote, origin's otherwise). Those are the
-worktrees that can be cleaned up or given to a new session. `--harness claude` keeps only the codes set aside for
-Claude, which start with a letter, and `--harness codex` only those for Codex, which start with a digit.
-`--prefix X` keeps only the codes that start with X. Use it to choose within the range of codes that a repository's
-own rules set aside for a kind of work: `free labs --prefix B` lists only B0 to BZ, the labs worktrees for
-follow-up work, and `free weaver --prefix F` only F0 to FZ, the weaver worktrees for flaky tests. `free` knows
-nothing of those rules itself. `--unlanded` adds the worktrees whose commit is not on main, which may hold work
-that has not landed, or work that landed as a squashed commit.
+stacked on them, no pending card names them, they have no uncommitted changes, and the commit they have checked out
+is on the repository's main branch, as last fetched (upstream's when the repository has an upstream remote, origin's
+otherwise). Those are the worktrees that can be cleaned up or given to a new session. `--harness claude` keeps only
+the codes set aside for Claude, which start with a letter, and `--harness codex` only those for Codex, which start
+with a digit. `--prefix X` keeps only the codes that start with X. Use it to choose within the range of codes that a
+repository's own rules set aside for a kind of work: `free labs --prefix B` lists only B0 to BZ, the labs worktrees
+for follow-up work, and `free weaver --prefix F` only F0 to FZ, the weaver worktrees for flaky tests. `free` knows
+nothing of those rules itself. `--unlanded` adds the worktrees whose commit is not on main, which may hold work that
+has not landed, or work that landed as a squashed commit.
 
 `wake` does the reading that [the waking-up instructions](wake_up.md) ask for when someone says to wake everyone
 up. It lists the current sessions (see `--all`) whose last turn was interrupted (`wake`), and those whose last turn
@@ -153,6 +155,13 @@ it is running or open. These are the rules of the hook that guards session spawn
 `~/.claude/hooks/spawn-task-gate.py`. agent-sessions loads that hook's code and uses its functions to read titles,
 name worktrees, and decide who holds what, so the two cannot disagree. Dormant sessions are listed apart, because
 the hook does not count them. Codex subagent threads are left out, as the hook leaves them out.
+
+A pending card is a card on which a Claude desktop session proposes a new session and which awaits an answer. It
+names the worktrees that the title it gives the new session lists. The desktop app keeps a session's cards in the
+`backgroundTaskSuggestions` list in its file for the session, and drops a card from the list once it is answered.
+Cards of archived sessions and cards that have expired are not pending. The spawn gate counts the same cards when a
+session is proposed, except the proposing session's own. `worktrees` shows which cards name a worktree; `show
+--worktree` does not.
 
 A repository's main worktree, the one in its `root` directory, is named by the repository's name (`specs`, `deno`) or
 by another name the repository goes by (`web`), ignoring case. A title that starts with such a name and a colon, as in

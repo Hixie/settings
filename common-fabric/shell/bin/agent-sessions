@@ -27,8 +27,6 @@ from functools import cache, cached_property
 
 HOME = os.path.expanduser("~")
 GATE_PATH = os.path.join(HOME, ".claude", "hooks", "spawn-task-gate.py")
-DESKTOP = os.path.join(HOME, "Library", "Application Support", "Claude",
-                       "claude-code-sessions")
 PROCESSES = os.path.join(HOME, ".claude", "sessions")
 TRANSCRIPTS = os.path.join(HOME, ".claude", "projects")
 CODEX_TRANSCRIPTS = [os.path.join(HOME, ".codex", folder)
@@ -39,9 +37,7 @@ CACHE = os.path.join(HOME, "Library", "Caches", "agent-sessions", "desktop.json"
 FIELDS = ("sessionId", "cliSessionId", "priorCliSessionIds", "title",
           "previousTitles", "cwd", "isArchived", "permissionMode", "model",
           "effort", "createdAt", "lastActivityAt", "spawnedFrom",
-          "postTurnSummary", "lastTurnReport")
-
-UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+          "postTurnSummary", "lastTurnReport", "backgroundTaskSuggestions")
 
 # The state emoji that marks a session whose work is stacked on the work in
 # other worktrees, which it lists in parentheses after the emoji.
@@ -170,6 +166,11 @@ class Session:
         kind, name, _ = gate.from_path(self.cwd) if self.cwd else ("path", "", "")
         return self.parsed.worktrees | ({(kind, name)} if kind != "path" else set())
 
+    @cached_property
+    def cards(self):
+        """The session's cards that await the user's answer."""
+        return gate.record_cards(self.record)
+
     @property
     def lost(self):
         """Whether the session is a current Claude session whose working
@@ -238,15 +239,9 @@ def read_json(path):
         return {}
 
 
-def desktop_records(directory=DESKTOP, cache=CACHE):
+def desktop_records(directory=gate.APP_SESSIONS, cache=CACHE):
     """The fields this tool uses from the desktop app's file for each
     session, by the session's ID.
-
-    The app keeps one directory per account and organization, named
-    <account>/<org> with a UUID for each. Directories beside those whose
-    names go on past the UUID, such as "<org>.superseded.XXXXXX" or
-    "<org>.before-recover.XXXXXXXX", hold copies set aside by account
-    switching or session recovery, and are not read.
 
     The files hold far more than these fields, and decoding all of them
     takes seconds, so the fields are kept in a cache, and a file is read
@@ -260,12 +255,7 @@ def desktop_records(directory=DESKTOP, cache=CACHE):
     except (OSError, ValueError, KeyError, TypeError):
         known = {}
     files, records = {}, {}
-    pattern = os.path.join(directory, "*", "*", "local_*.json")
-    for path in sorted(glob.glob(pattern)):
-        org = os.path.dirname(path)
-        if not (re.fullmatch(UUID, os.path.basename(org)) and re.fullmatch(
-                UUID, os.path.basename(os.path.dirname(org)))):
-            continue
+    for path in gate.app_files("local_*.json", directory):
         try:
             stat = os.stat(path)
         except FileNotFoundError:
@@ -406,6 +396,7 @@ def describe(session, full=False):
             "processStatus": process.get("status"),
             "spawnedFrom": (record.get("spawnedFrom") or {}).get("sessionId"),
             "previousTitles": record.get("previousTitles") or [],
+            "cards": [{"id": card.id, "title": card.title} for card in session.cards],
             "summary": record.get("postTurnSummary"),
             "transcripts": transcripts(session),
         })
@@ -414,8 +405,10 @@ def describe(session, full=False):
 
 def claimed(sessions):
     """Every worktree that a session claims through its title, its working
-    directory, or the list of worktrees it is stacked on, as (kind, name)."""
-    return {w for s in sessions for w in s.worktrees | set(s.parsed.bases)}
+    directory, the list of worktrees it is stacked on, or its cards, as
+    (kind, name)."""
+    return {w for s in sessions for w in s.worktrees.union(
+        s.parsed.bases, *(gate.title_worktrees(card.title) for card in s.cards))}
 
 
 @dataclass
@@ -426,6 +419,7 @@ class Worktree:
     holders: list      # sessions the hook counts as holding it
     dormant: list      # unarchived Claude sessions with no process that claim it
     dependents: list   # sessions not archived that are stacked on it
+    cards: list        # cards awaiting an answer, whose titles name it
 
     @property
     def identifier(self):
@@ -447,7 +441,9 @@ def worktrees(sessions, extra=()):
             kind, name, path,
             [s for s in current if s.held and s.claims(kind, name, path)],
             [s for s in current if not s.held and s.claims(kind, name, path)],
-            [s for s in current if (kind, name) in s.parsed.bases]))
+            [s for s in current if (kind, name) in s.parsed.bases],
+            [card for s in current for card in s.cards
+             if (kind, name) in gate.title_worktrees(card.title)]))
     return result
 
 
@@ -471,6 +467,8 @@ def problems(sessions):
                               "in which no session has work to wait for" % (
                                   names(tree.dependents), here)))
             continue
+        if tree.cards and (claimants or len({card.host for card in tree.cards}) > 1):
+            found.append(("card-conflict", "%s is %s" % (here, claim_text(tree))))
         if len(tree.holders) > 1:
             found.append(("conflict", "%s is held by %d sessions: %s" % (
                 here, len(tree.holders), names(tree.holders))))
@@ -617,12 +615,17 @@ def command_show(args, sessions):
 
 
 def claim_text(tree):
-    """Who holds a worktree and who else claims it, in words."""
+    """Who holds a worktree, who else claims it, and which cards name it, in
+    words."""
     parts = []
     if tree.holders:
         parts.append("held by " + names(tree.holders))
     if tree.dormant:
         parts.append("claimed without a running process by " + names(tree.dormant))
+    if tree.cards:
+        parts.append("named by " + "; ".join(
+            'the pending card "%s" (%s) of "%s" (claude-desktop %s)' % (
+                card.title, card.id, card.proposer, card.host) for card in tree.cards))
     return "; ".join(parts) or "no session claims it"
 
 
@@ -638,6 +641,9 @@ def command_worktrees(args, sessions):
         "heldBy": [s.reference for s in t.holders],
         "dormantClaims": [s.reference for s in t.dormant],
         "stackedOnBy": [s.reference for s in t.dependents],
+        "cards": [{"id": card.id, "title": card.title,
+                   "session": {"harness": "claude-desktop", "id": card.host}}
+                  for card in t.cards],
     } for t in trees], ["%s  %s%s\n  %s%s" % (
         t.identifier, t.path, "" if t.exists else " (missing)", claim_text(t),
         "\n  stacked on by " + names(t.dependents) if t.dependents else "")
@@ -1176,10 +1182,11 @@ def candidate(path, unlanded):
 
 def command_free(args, sessions):
     """The worktrees of a repository that no session uses: no current
-    session claims them or is stacked on them, the commit they have checked
-    out is on the main branch, and they have no uncommitted changes. With
-    --unlanded, also those whose commit is not on the main branch, which may
-    hold work that has not landed, or work that landed in a squashed commit.
+    session claims them or is stacked on them, no pending card names them,
+    the commit they have checked out is on the main branch, and they have no
+    uncommitted changes. With --unlanded, also those whose commit is not on
+    the main branch, which may hold work that has not landed, or work that
+    landed in a squashed commit.
     With --harness, only the codes set aside for that harness: those that
     start with a digit for Codex, and the others for Claude."""
     families = gate.families()
@@ -1188,7 +1195,7 @@ def command_free(args, sessions):
         sys.exit("agent-sessions: %s is not a repository with worktrees"
                  % args.repository)
     busy = {(t.kind, t.name) for t in worktrees(sessions)
-            if t.holders or t.dormant or t.dependents}
+            if t.holders or t.dormant or t.dependents or t.cards}
     paths = {}
     for entry in sorted(os.listdir(families[kind].parent)):
         name = gate.canonical(kind, entry)

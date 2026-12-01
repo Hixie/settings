@@ -152,6 +152,21 @@ test('a session is sorted when its own first turn starts, and not before or at l
   expect(sidebar.moves).toEqual([moved('cg-review')])
 })
 
+test('a session the app has not named yet stays where it is until it gets a title', async ($, on) => {
+  // The app leaves the title out of get_session's answer until it names the
+  // session, which for a session started in the app is after its first turn
+  // starts.
+  const sidebar = host(on, '{"sessionId":"local_self","group":null}')
+  await start($, sidebar)
+  expect(sidebar.calls).toEqual(['ccd_session_mgmt get_session'])
+  expect(sidebar.moves).toEqual([])
+  expect(sidebar.toasts).toEqual([])
+
+  await retitle($, sidebar, '🧱 Named', null)
+  expect(sidebar.moves).toEqual([moved('cg-busy')])
+  expect(sidebar.toasts).toEqual([])
+})
+
 test('a title without worktrees starts with its state', async ($, on) => {
   const sidebar = host(on, { title: '🐤 Answer a question: 🧱 or not', group: null })
   await start($, sidebar)
@@ -244,8 +259,12 @@ test('a session the desktop app did not start is never sorted', async ($, on) =>
 })
 
 test('a sort that fails says why, and later sorts still run', async ($, on) => {
-  const sidebar = host(on, '{"sessionId":"local_self"}', { moveFails: 'No app window is open' })
+  const sidebar = host(on, '{"sessionId":"local_self","title":null,"group":null}', { moveFails: 'No app window is open' })
   await start($, sidebar)
+  sidebar.session = '"local_self"'
+  await detach($, sidebar)
+  sidebar.session = '{"sessionId":"local_self","group":"Busy"}'
+  await detach($, sidebar)
   sidebar.session = 'not JSON'
   await detach($, sidebar)
   await retitle($, sidebar, '🧱 Work', null)
@@ -258,7 +277,9 @@ test('a sort that fails says why, and later sorts still run', async ($, on) => {
   sidebar.moveFails = undefined
   await retitle($, sidebar, '🧱 Work', null)
   expect(sidebar.toasts).toEqual([
-    'Sorting the session into a section: get_session: no title',
+    'Sorting the session into a section: get_session: a title that is not text',
+    'Sorting the session into a section: get_session: not a session',
+    'Sorting the session into a section: get_session: a group that is not a section',
     expect.stringMatching(/^Sorting the session into a section: .*JSON/u),
     'Sorting the session into a section: move_sessions: No app window is open',
     'Sorting the session into a section: list_sections: not a list of sections',

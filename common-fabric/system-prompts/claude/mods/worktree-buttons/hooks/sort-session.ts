@@ -6,9 +6,9 @@ import { emojiIn, parseTitle } from './title.js'
 // Files this session in the desktop app's sidebar under the section for its
 // state: the first section, in sidebar order, that the sidebar shows and whose
 // name contains the state emoji of the session's title. The session stays
-// where it is when no such section exists, when its section's name starts
-// with "Arc:", when it is pinned, or when the app has not reported its
-// section. A session the desktop app did not start, such as one in a
+// where it is when no such section exists, when the app has not named it
+// yet, when its section's name starts with "Arc:", when it is pinned, or when
+// the app has not reported its section. A session the desktop app did not start, such as one in a
 // terminal, is never sorted.
 
 // This session's id, when the desktop app started it.
@@ -46,17 +46,22 @@ async function sortSession($: EngineInterface) {
     return
   }
   const session = await read($, 'ccd_session_mgmt', 'get_session', { session_id: 'self' })
-  if (!isObject(session) || typeof session.title !== 'string') {
-    throw new Error('get_session: no title')
+  if (!isObject(session)) {
+    throw new Error('get_session: not a session')
   }
-  if (session.pinned === true || !('group' in session)) {
-    return
+  const { title, group } = session
+  if (title !== undefined && typeof title !== 'string') {
+    throw new Error('get_session: a title that is not text')
   }
-  const { group } = session
-  if (group !== null && !isSection(group)) {
+  if (group !== undefined && group !== null && !isSection(group)) {
     throw new Error('get_session: a group that is not a section')
   }
-  const state = parseTitle(session.title)?.state
+  // A new session's first turn starts before the app has named it, and a
+  // session with no title has no state.
+  if (title === undefined || session.pinned === true || group === undefined) {
+    return
+  }
+  const state = parseTitle(title)?.state
   if (state === undefined || group?.name.startsWith('Arc:')) {
     return
   }

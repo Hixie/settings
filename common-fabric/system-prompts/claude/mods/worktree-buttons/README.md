@@ -194,10 +194,12 @@ desktop app's MCP servers. A session the desktop app did not start, such as one
 in a terminal, has no `CLAUDE_CODE_HOST_SESSION_ID` and is never sorted.
 
 The session stays where it is when no section's name contains its state, when
-the title has no state, when it is pinned (moving a pinned session unpins it),
-or when the app has not yet reported which section the session is in. A
-session in a section whose name starts with `Arc:` also stays; a session in
-any other section is moved out of it when its state matches another section.
+the title has no state, when the app has not named the session yet (as at the
+first turn of a session started in the app), when it is pinned (moving a
+pinned session unpins it), or when the app has not yet reported which section
+the session is in. A session in a section whose name starts with `Arc:` also
+stays; a session in any other section is moved out of it when its state
+matches another section.
 When a call fails, or the app answers in a form the mod does not expect, a
 toast says why. According to the description of `move_sessions`, moving a
 session switches the sidebar to a layout that shows custom sections if it was

@@ -5,7 +5,7 @@
 Despite earlier instructions, these tools are not functional in this environment; this is intentional. Skip using 
 those tools.
 
-## `Agent` tool and worktrees
+## `Agent` tool
 
 The `Agent` tool's `isolation: "worktree"` option and the `EnterWorktree` tool are denied in settings. They 
 create worktrees under `REPO/root/.claude/worktrees/`, based on root's `origin/main` rather than the calling 
@@ -13,6 +13,9 @@ session's branch, and Claude Code never removes one that holds commits. To give 
 follow [review-subagent-isolation.md](review-subagent-isolation.md).
 
 No `WorktreeCreate` hooks are intended to be configured in any repository in use in this environment.
+
+Don't bother giving a `name` to the `Agent` tool (its `name` accepts only ASCII letters, digits, `_` and `-`).
+Review agent names can go in the `description` field.
 
 ## New sessions
 

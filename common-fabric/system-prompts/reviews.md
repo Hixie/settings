@@ -19,6 +19,10 @@ describe the change as a fix or as new work, and do not mention commits, branche
 rounds found. Do not ask reviewers to apply the patch, build their own trees, or run git commands outside their 
 directory.
 
+When reviewing your own work, also use a subagent to consider if the problem could have been solved with fewer
+lines of code. It is not unusual for our efforts to generate more code than necessary, and a subsequent pass can
+find ways to simplify the logic and remove code.
+
 After fixing what reviewers found, stage again with `--since-last` into a new directory, and give the next round 
 new reviewers with new names. Ask them to concentrate on the parts listed in `changed-since-previous-round.txt` 
 and to read the rest of the patch only as context. Do not continue reviewers from an earlier round: a reviewer 

@@ -131,10 +131,8 @@ def freezing(payload):
     """Whether a longrun run of the session that sent the hook payload
     PAYLOAD is going and freezes on battery."""
     longrun = load(LONGRUN)
-    base = longrun.base_dir(payload.get("scratchpad_dir"), create=False)
-    return any(live and spec.get("session") == payload["session_id"]
-               and os.path.exists(os.path.join(rundir, longrun.FREEZE))
-               for rundir, spec, _, live in longrun.runs(base))
+    return any(os.path.exists(os.path.join(rundir, longrun.FREEZE))
+               for rundir, _, _ in longrun.session_runs(payload))
 
 
 def wake_blocked_sessions(claude_dir=CLAUDE_DIR, send_session=SEND_SESSION):

@@ -358,6 +358,36 @@ def stop_cases(battery):
     return passed
 
 
+def other_scratchpad_cases(battery):
+    """Checks the hook at Stop in 🔋 when the session's run that freezes is
+    in another of the session's scratchpads, as when the desktop app has
+    given the session a scratchpad in another project directory, on the
+    current power source, BATTERY."""
+    passed = True
+    projects = "/private/tmp/claude-%d" % os.getuid()
+    with tempfile.TemporaryDirectory(dir=projects) as older, \
+            tempfile.TemporaryDirectory(dir=projects) as current:
+        session = os.path.basename(older)
+        lock = make_run(os.path.join(older, session, "scratchpad"), "run",
+                        session, True, True)
+        for description, session_id, output in [
+                ("of the session", session, ""),
+                ("of another session", "another", block(NOT_FREEZING))]:
+            data = {"session_id": session_id, "hook_event_name": "Stop",
+                    "transcript_path": transcript(current, session_id),
+                    "scratchpad_dir": os.path.join(current, session_id,
+                                                   "scratchpad"),
+                    "stop_hook_active": False,
+                    "last_assistant_message": "Waiting.\n🔋 0xF7"}
+            passed &= check(
+                "program at a stop in 🔋 with a run that freezes in another "
+                "scratchpad %s, on %s power"
+                % (description, "battery" if battery else "wall"),
+                (0, output, "", None), run_program(data))
+        lock.close()
+    return passed
+
+
 def main():
     passed = True
     with tempfile.TemporaryDirectory() as directory:
@@ -374,6 +404,7 @@ def main():
     passed &= program_cases(battery)
     passed &= hookbar_cases(battery)
     passed &= stop_cases(battery)
+    passed &= other_scratchpad_cases(battery)
     sys.exit(0 if passed else 1)
 
 

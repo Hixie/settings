@@ -253,17 +253,21 @@ async function inspect(
   if (!state.startsWith('✅')) {
     return offer(`OPEN PR #${pr.number}`, { kind: 'run', argv: ['open', `https://github.com/${pr.repo}/pull/${pr.number}`] })
   }
+  // MERGE REVIEW shows the only commit, or the branch's whole diff. NEW shows
+  // the commits after the oldest one together, and EACH shows them one at a
+  // time when there is more than one.
+  const label = `MERGE REVIEW (PR #${pr.number})`
   if (n === 1) {
-    return offer(`REREVIEW TO MERGE (PR #${pr.number})`, inTerminal('c'))
+    return offer(label, inTerminal('c'))
   }
-  // The commits after the oldest one are the new ones to review, together, or
-  // one at a time when there is more than one.
   const added = n - 1
-  const range = `c ${commits[1]}..${commits[n - 1]}`
-  const label = `REVIEW TO MERGE (${added} new ${added === 1 ? 'commit' : 'commits'}, PR #${pr.number})`
-  return added === 1
-    ? offer(label, inTerminal(range))
-    : offer(label, inTerminal(range), { label: 'EACH COMMIT', action: inTerminal(`${range} --separate`) })
+  const range = `c ${commits[1]}..${commits[added]}`
+  return offer(
+    label,
+    inTerminal('d'),
+    { label: `NEW (${added} ${added === 1 ? 'commit' : 'commits'})`, action: inTerminal(range) },
+    ...(added > 1 ? [{ label: 'EACH', action: inTerminal(`${range} --separate`) }] : []),
+  )
 }
 
 // A button for each topic, such as top/1234, that the text of the

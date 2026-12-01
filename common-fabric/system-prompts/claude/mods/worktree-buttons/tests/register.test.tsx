@@ -319,10 +319,10 @@ test('a branch whose commits conflict with the main branch also offers a rebase,
       buttons: [
         'D0: REVIEW', 'REBASE',
         'D1: REVIEW (2 commits)', 'SQUASH', 'REBASE',
-        'D2: REREVIEW TO MERGE (PR #12)', 'REBASE',
-        'D3: REVIEW TO MERGE (2 new commits, PR #13)', 'EACH COMMIT', 'REBASE',
+        'D2: MERGE REVIEW (PR #12)', 'REBASE',
+        'D3: MERGE REVIEW (PR #13)', 'NEW (2 commits)', 'EACH', 'REBASE',
         'D4: REVIEW (2 commits)', 'SQUASH',
-        'D6: REVIEW TO MERGE (1 new commit, PR #14)', 'REBASE',
+        'D6: MERGE REVIEW (PR #14)', 'NEW (1 commit)', 'REBASE',
       ],
       // A failure that is not a conflict is reported in place of the buttons.
       texts: [
@@ -339,7 +339,7 @@ test('a branch whose commits conflict with the main branch also offers a rebase,
   await press($, 'D1 SQUASH')
   await press($, 'D3 REBASE')
   expect(w.said).toEqual(['rebase D1', 'squash D1', 'rebase D3'])
-  await press($, 'D3 EACH COMMIT')
+  await press($, 'D3 EACH')
   expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D3; c fff..ggg --separate`)])
 
   // A pull request that is not ready opens in the browser, with a rebase
@@ -589,7 +589,7 @@ test('a pull request table that cannot be read is reported', async ($, on) => {
   })
 })
 
-test('a ready pull request offers a review of the commits after the first, together or one at a time, or a merge', async ($, on) => {
+test('a ready pull request offers a review of all its commits, and of those after the first, together or one at a time', async ($, on) => {
   const w = world('D0, D1, ℂE3: ✅ Ship it', {
     [`${CF}/labs/D0`]: { remotes: LABS_REMOTES, branch: 'fix', commits: ['aaa', 'bbb', 'ccc'] },
     [`${CF}/labs/D1`]: { remotes: LABS_REMOTES, branch: 'two', commits: ['eee', 'fff'] },
@@ -601,22 +601,31 @@ test('a ready pull request offers a review of the commits after the first, toget
   for (const surface of SURFACES) {
     // A single new commit has no separate review of each commit.
     expect(await labels($, surface)).toEqual({
-      buttons: ['D0: REVIEW TO MERGE (2 new commits, PR #12)', 'EACH COMMIT', 'D1: REVIEW TO MERGE (1 new commit, PR #13)', 'ℂE3: REREVIEW TO MERGE (PR #34)'],
+      buttons: [
+        'D0: MERGE REVIEW (PR #12)', 'NEW (2 commits)', 'EACH',
+        'D1: MERGE REVIEW (PR #13)', 'NEW (1 commit)',
+        'ℂE3: MERGE REVIEW (PR #34)',
+      ],
       texts: [],
     })
   }
-  // The two buttons of a worktree stay together when the row wraps.
+  // The buttons of a worktree stay together when the row wraps.
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ key: 'D0 group' }))?.children).toHaveLength(2)
-  expect((await ui.find({ key: 'D1 group' }))?.children).toHaveLength(1)
+  expect((await ui.find({ key: 'D0 group' }))?.children).toHaveLength(3)
+  expect((await ui.find({ key: 'D1 group' }))?.children).toHaveLength(2)
+  expect((await ui.find({ key: 'ℂE3 group' }))?.children).toHaveLength(1)
   await ui.unmount()
   await press($, 'D0')
-  await press($, 'D0 EACH COMMIT')
+  await press($, 'D0 NEW (2 commits)')
+  await press($, 'D0 EACH')
   await press($, 'D1')
+  await press($, 'D1 NEW (1 commit)')
   await press($, 'ℂE3')
   expect(w.ran).toEqual([
+    iterm(`cd ${CF}/labs/D0; d`),
     iterm(`cd ${CF}/labs/D0; c bbb..ccc`),
     iterm(`cd ${CF}/labs/D0; c bbb..ccc --separate`),
+    iterm(`cd ${CF}/labs/D1; d`),
     iterm(`cd ${CF}/labs/D1; c fff..fff`),
     iterm(`cd ${CF}/cfs/E3; c`),
   ])

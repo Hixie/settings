@@ -53,6 +53,8 @@ type World = {
   home: string
   // How the commands a press runs fail, if they do.
   pressFails?: 'busy' | 'error'
+  // Whether bringing iTerm2 forward fails.
+  activationFails?: boolean
   toasts: string[]
   runs: number
   // What the session was sent, and why it refuses to take messages, if it does.
@@ -116,7 +118,9 @@ function answer(world: World, argv: readonly string[], cwd: string): Answer {
       return world.pressFails === 'busy' ? { code: 1, stdout: 'busy\n' } : { code: 0, stdout: 'ran\n' }
     case 'open':
       world.ran.push(argv)
-      return world.pressFails === 'error' ? { code: 1, stderr: 'LSOpenURLsWithRole() failed with error -10814\n' } : { code: 0 }
+      return world.pressFails === 'error' || (world.activationFails && args[0] === '-b')
+        ? { code: 1, stderr: 'LSOpenURLsWithRole() failed with error -10814\n' }
+        : { code: 0 }
     case 'git': {
       const checkout = world.checkouts[cwd]
       if (checkout === undefined) {
@@ -783,14 +787,21 @@ test('a press says why nothing happened, and says nothing when it worked', async
   host(on, w)
   await start($)
 
+  const review = iterm(`cd ${CF}/labs/D0; c --separate`)
+  const pr = ['open', 'https://github.com/commonfabric/labs/pull/12']
   await press($, 'D0')
   await press($, 'D1')
   expect(w.toasts).toEqual([])
+  expect(w.ran).toEqual([review, pr])
 
+  // Only a busy shell brings iTerm2 forward.
+  w.ran = []
   w.pressFails = 'busy'
   await press($, 'D0')
   expect(w.toasts).toEqual(['D0: REVIEW: busy'])
+  expect(w.ran).toEqual([review, ['open', '-b', 'com.googlecode.iterm2']])
 
+  w.ran = []
   w.pressFails = 'error'
   await press($, 'D0')
   await press($, 'D1')
@@ -799,7 +810,23 @@ test('a press says why nothing happened, and says nothing when it worked', async
     'D0: REVIEW: iterm-run: osascript failed: iTerm2 has no windows',
     'D1: OPEN PR #12: LSOpenURLsWithRole() failed with error -10814',
   ])
-  expect(w.ran).toHaveLength(5)
+  expect(w.ran).toEqual([review, pr])
+})
+
+test('a topic press brings iTerm2 forward when the shell is busy, and says so when that fails', async ($, on) => {
+  const w = world('💬 Read a topic', {})
+  w.conversation = ['see top/12']
+  w.pressFails = 'busy'
+  host(on, w)
+  await start($)
+
+  await press($, 'top/12')
+  expect(w.ran).toEqual([iterm('l top/12'), ['open', '-b', 'com.googlecode.iterm2']])
+  expect(w.toasts).toEqual(['top/12: busy'])
+
+  w.activationFails = true
+  await press($, 'top/12')
+  expect(w.toasts).toEqual(['top/12: busy', 'top/12: busy', 'top/12: open -b: LSOpenURLsWithRole() failed with error -10814'])
 })
 
 test('a pull request counts only in the repository of the upstream remote, or else origin', async ($, on) => {

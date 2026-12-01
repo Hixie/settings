@@ -102,8 +102,12 @@ idle.
 
 iterm-run runs a command only when that shell is idle at an empty prompt, and
 only in shells that load its listener from `~/.zshrc`; otherwise nothing runs
-and a message says the shell was busy. iterm-run asks iTerm2 which session is
-frontmost, so macOS asks once whether Claude may control iTerm2.
+and a message says the shell was busy. The press then also brings iTerm2
+forward, with `open -b com.googlecode.iterm2`, showing the busy shell, which is
+in the session the command would have run in; a toast says why when that fails.
+A press whose command iterm-run did not send for another reason, such as iTerm2
+having no windows, leaves iTerm2 where it is. iterm-run asks iTerm2 which
+session is frontmost, so macOS asks once whether Claude may control iTerm2.
 
 ## Topic buttons
 

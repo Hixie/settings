@@ -2,6 +2,12 @@
 export type WorktreeAction =
   /** Runs a command. */
   | { kind: 'run'; argv: readonly string[] }
+  /**
+   * Runs a command whose argv is iterm-run and its argument, which runs that
+   * argument in the shell of iTerm2's frontmost session, and brings iTerm2
+   * forward when that shell is busy.
+   */
+  | { kind: 'terminal'; argv: readonly string[] }
   /** Sends the session a message, as if the person had typed it. */
   | { kind: 'say'; text: string }
 

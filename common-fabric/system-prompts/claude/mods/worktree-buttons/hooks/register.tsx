@@ -186,7 +186,7 @@ async function inspect(
   itermRun: string,
   several: boolean,
 ): Promise<WorktreeButton> {
-  const inTerminal = (command: string): WorktreeAction => ({ kind: 'run', argv: [itermRun, `cd ${shellWord(path)}; ${command}`] })
+  const inTerminal = (command: string): WorktreeAction => ({ kind: 'terminal', argv: [itermRun, `cd ${shellWord(path)}; ${command}`] })
   // A message to the session's agent names the worktree when the title lists
   // several, so that the agent acts on that worktree alone.
   const say = (verb: string): WorktreeAction => ({ kind: 'say', text: several ? `${verb} ${id}` : verb })
@@ -274,7 +274,7 @@ async function inspect(
 // opens the topic with `l`.
 async function topicButtons($: EngineInterface, itermRun: string): Promise<readonly WorktreeButton[]> {
   const named = (await $.session.messages()).flatMap(({ text }) => text.match(/\btop\/[0-9]+\b/gu) ?? [])
-  return [...new Set(named)].map(topic => ({ id: topic, label: topic, action: { kind: 'run', argv: [itermRun, `l ${topic}`] } }))
+  return [...new Set(named)].map(topic => ({ id: topic, label: topic, action: { kind: 'terminal', argv: [itermRun, `l ${topic}`] } }))
 }
 
 // Calls checking once the title is known to name worktrees, before the slower
@@ -355,15 +355,17 @@ const pending = new Set<string>()
 // What the band says in place of a button whose press has not finished. A
 // message waits until the session is idle.
 function progress(action: WorktreeAction, isWorking: boolean) {
-  if (action.kind === 'run') {
+  if (action.kind !== 'say') {
     return 'running'
   }
   return isWorking ? 'sent when this turn ends' : 'sending'
 }
 
 // Does what the button showed when it was drawn, and says why when that
-// fails, such as iterm-run finding the shell busy. Until the press finishes,
-// the band shows its progress in place of the button.
+// fails, such as iterm-run finding the shell busy. A busy shell is often
+// running something the person wants to see, so iTerm2 then comes forward,
+// showing that shell, as it would have had the command run. Until the press
+// finishes, the band shows its progress in place of the button.
 async function press($: EngineInterface, key: string, label: string, action: WorktreeAction) {
   pending.add(key)
   try {
@@ -377,6 +379,10 @@ async function press($: EngineInterface, key: string, label: string, action: Wor
       const { code, signal, stdout, stderr } = await run($, action.argv)
       if (code !== 0) {
         $.ui.toast(`${label}: ${stderr || stdout || signal || `exit ${code}`}`)
+      }
+      // iterm-run exits with status 1 exactly when the shell is busy.
+      if (action.kind === 'terminal' && code === 1) {
+        await mustRun($, ['open', '-b', 'com.googlecode.iterm2'], '/')
       }
     }
   } catch (error) {

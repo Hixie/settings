@@ -434,6 +434,29 @@ test('a press that has not finished shows its progress in place of its button', 
   expect(await band(false)).toEqual({ buttons: ['D0: REVIEW (2 commits)', 'SQUASH'], texts: [] })
 })
 
+test('a second press before the band redraws does nothing', async ($, on) => {
+  const w = world('D0: 🧱 Fix the thing', {
+    [`${CF}/labs/D0`]: { remotes: LABS_REMOTES, branch: 'fix', commits: ['aaa'] },
+  })
+  w.clock = mock.clock(on)
+  host(on, w)
+  await start($)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const presses = Promise.all([ui.press({ key: 'D0' }), ui.press({ key: 'D0' })])
+  await w.clock.settle()
+  await w.clock.advance(1)
+  await presses
+  await ui.unmount()
+  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D0; c --separate`)])
+  expect(w.toasts).toEqual([])
+
+  // Once the first press has finished, the button works again.
+  w.clock = undefined
+  await press($, 'D0')
+  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D0; c --separate`), iterm(`cd ${CF}/labs/D0; c --separate`)])
+})
+
 // A session whose title the test changes with the tool that sets it, and
 // whose band, on each surface, is mounted before the buttons are worked out
 // again and read while that is under way. Each read waits for the mod while it

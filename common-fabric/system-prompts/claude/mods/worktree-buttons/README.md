@@ -94,7 +94,8 @@ show before it does any of that work. When refreshes overlap, only the newest
 one changes the band.
 
 Until a press finishes, the band shows dim text in place of the button, so the
-button cannot be pressed again. The text is the button's label followed by
+button cannot be pressed again, and a press that arrives before the band has
+redrawn, such as the second click of a double click, does nothing. The text is the button's label followed by
 `(running)` for a command. For a message such as SQUASH or REBASE, it is
 followed by `(sending)`, or by `(sent when this turn ends)` while the session
 is working, because a message from the mod reaches the session only once it is

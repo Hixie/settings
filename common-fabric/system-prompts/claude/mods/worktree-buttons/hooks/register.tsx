@@ -365,8 +365,13 @@ function progress(action: WorktreeAction, isWorking: boolean) {
 // fails, such as iterm-run finding the shell busy. A busy shell is often
 // running something the person wants to see, so iTerm2 then comes forward,
 // showing that shell, as it would have had the command run. Until the press
-// finishes, the band shows its progress in place of the button.
+// finishes, the band shows its progress in place of the button, and a second
+// press, such as the second click of a double click before the band redraws,
+// does nothing.
 async function press($: EngineInterface, key: string, label: string, action: WorktreeAction) {
+  if (pending.has(key)) {
+    return
+  }
   pending.add(key)
   try {
     await $.state.set(PENDING, [...pending])

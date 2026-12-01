@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { WorktreeAction, WorktreeAlternate, WorktreeButton } from '../types'
-import { contextReading, contextSvg, contextText, refreshContext, registerContext } from './context.js'
+import { contextReading, contextSvg, contextText, refreshContext, registerContext, startTurn } from './context.js'
 import { message } from './message.js'
 import { hostSession, sort, sortAfter } from './sort-session.js'
 import { parseTitle } from './title.js'
@@ -389,14 +389,13 @@ export const register: Register = (on, options) => {
 
   // Each of these may change the title, the branches, or what the band can
   // show, so the buttons are worked out again once the event is done. A
-  // session is also sorted into the sidebar section for its state when it
-  // starts, and when a call that sets its title or moves it to the top level
-  // of the sidebar succeeds.
+  // session is also sorted into the sidebar section for its state when its
+  // first turn starts, and when a call that sets its title or moves it to the
+  // top level of the sidebar succeeds.
   on('session.start', ($, e, next) =>
     next(e).finally(() => {
       void refresh($)
       void refreshContext($)
-      sort($)
     }))
   on('session.attach', ($, e, next) => next(e).finally(() => void refresh($)))
   on('turn.complete', ($, e, next) => next(e).finally(() => void refresh($)))
@@ -406,6 +405,21 @@ export const register: Register = (on, options) => {
       .finally(() => void refresh($)))
   on('tool.call', { tool: 'mcp__ccd_session_mgmt__detach_session' }, ($, e, next) =>
     next(e).then(result => sortAfter($, e.session_id, result)))
+
+  // The session.start event comes before the desktop app's MCP servers connect.
+  // The main conversation's turns start only once they have. A mod may hook an
+  // event only once, so this hook also serves the context gauge.
+  let isFirstTurn = true
+  on('turn.start', ($, e, next) => {
+    if (e.agentId === undefined) {
+      startTurn()
+      if (isFirstTurn) {
+        isFirstTurn = false
+        sort($)
+      }
+    }
+    return next(e)
+  })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const { value: shown = [] } = await $.state.get(ENTRIES)

@@ -250,6 +250,11 @@ export function contextText({ Text }: Pick<ElementTable, 'Text'>, reading: Conte
     : <Text tabular color={urgency(fullness(reading.breakdown))}>{summary(reading.breakdown)}</Text>
 }
 
+// Starts the count of what a turn of the main conversation adds.
+export function startTurn() {
+  turn = { fewest: Infinity }
+}
+
 export const registerContext: Register = on => {
   // After each of the main conversation's turns, once the figures have moved.
   on('session.measure', ($, e, next) => next(e).finally(() => void refreshContext($)))
@@ -257,12 +262,6 @@ export const registerContext: Register = on => {
   on('agent.report', ($, e, next) => next(e).finally(() => void refreshContext($)))
   // A command may compact or clear the conversation, or change the model.
   on('command.run', ($, e, next) => next(e).finally(() => void refreshContext($)))
-  on('turn.start', ($, e, next) => {
-    if (e.agentId === undefined) {
-      turn = { fewest: Infinity }
-    }
-    return next(e)
-  })
   // Each request to the model, the main conversation's and the agents', as it
   // is about to be sent.
   on('turn.step', async function* ($, e, next) {

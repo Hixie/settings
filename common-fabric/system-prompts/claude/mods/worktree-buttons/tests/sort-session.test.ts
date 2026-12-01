@@ -75,6 +75,7 @@ function host(on: On, session: Session | string, { inApp = true, moveFails }: { 
     return title === 'broken' ? { result: {}, isError: true as const } : { result: {} }
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('mcp.call', (_, { server, tool, args }) => {
     sidebar.calls.push(`${server} ${tool}`)
     switch (`${server} ${tool}`) {
@@ -99,6 +100,12 @@ function host(on: On, session: Session | string, { inApp = true, moveFails }: { 
 
 async function start($: Engine, sidebar: Sidebar) {
   await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  await turn($, sidebar)
+}
+
+// Starts a turn of the session's own conversation, or of an agent's.
+async function turn($: Engine, sidebar: Sidebar, agentId?: string) {
+  await $.turn.start({ turnId: 't', text: '', agentId })
   await sidebar.clock.settle()
 }
 
@@ -124,11 +131,25 @@ async function retitle($: Engine, sidebar: Sidebar, title: string, section?: Gro
 
 const moved = (section_id: string) => ({ session_ids: ['self'], section_id })
 
-test('a starting session is filed under the first section whose name has its state', async ($, on) => {
+test('a session is filed at its first turn under the first section whose name has its state', async ($, on) => {
   const sidebar = host(on, { title: 'D0, ℂ4: 🧱 Fix the flake', group: null })
   await start($, sidebar)
   expect(sidebar.moves).toEqual([moved('cg-busy')])
   expect(sidebar.toasts).toEqual([])
+})
+
+test('a session is sorted when its own first turn starts, and not before or at later turns', async ($, on) => {
+  const sidebar = host(on, { title: '🐤 Work', group: null })
+  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  await sidebar.clock.settle()
+  await turn($, sidebar, 'a')
+  expect(sidebar.calls).toEqual([])
+  expect(sidebar.toasts).toEqual([])
+
+  await turn($, sidebar)
+  expect(sidebar.moves).toEqual([moved('cg-review')])
+  await turn($, sidebar)
+  expect(sidebar.moves).toEqual([moved('cg-review')])
 })
 
 test('a title without worktrees starts with its state', async ($, on) => {

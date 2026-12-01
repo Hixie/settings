@@ -175,16 +175,18 @@ compared without U+FE0F VARIATION SELECTOR-16, so `⏸` and `⏸️` match each
 other. The state is the emoji the title starts with, or else the emoji that
 follows the first `: `.
 
-The session is sorted when it starts, and when a tool call that sets its own
-title or moves it to the top level of the sidebar succeeds
-(`set_session_title` or `detach_session` naming `self` or the session's own
-id). A call that names another session sorts nothing; that session's own copy
-of the mod sorts it when it sets its own title. One sort finishes before the
-next starts, so the last title set decides. The mod reads the title and the
-session's section with `get_session`, the sections with `list_sections`, and
-moves the session with `move_sessions`, all through the desktop app's MCP
-servers. A session the desktop app did not start, such as one in a terminal,
-has no `CLAUDE_CODE_HOST_SESSION_ID` and is never sorted.
+The session is sorted when the first turn of its own conversation after the mod
+loads starts, and when a tool call that sets its own title or moves it to the
+top level of the sidebar succeeds (`set_session_title` or `detach_session`
+naming `self` or the session's own id). It is not sorted when the session
+starts, because Claude Code reports that before it connects to the desktop
+app's MCP servers. A call that names another session sorts nothing; that
+session's own copy of the mod sorts it when it sets its own title. One sort
+finishes before the next starts, so the last title set decides. The mod reads
+the title and the session's section with `get_session`, the sections with
+`list_sections`, and moves the session with `move_sessions`, all through the
+desktop app's MCP servers. A session the desktop app did not start, such as one
+in a terminal, has no `CLAUDE_CODE_HOST_SESSION_ID` and is never sorted.
 
 The session stays where it is when no section's name contains its state, when
 the title has no state, when it is pinned (moving a pinned session unpins it),

@@ -37,8 +37,9 @@ The "Repository" column names the directory under ~/dev/commonfabric/, which is 
 GitHub. The cfs and weaver repositories were formerly named `commonfabric/loom` and 
 `commonfabric/commonfabric-weaver`. Never create a repository under either former name.
 
-The [`~/dev/commonfabric/dogfood` directory](dogfood.md) contains files not used for development. Never use these 
-directories for making changes.
+The [`~/dev/commonfabric/dogfood` and `~/dev/commonfabric/fishfood` directories](dogfood.md) contain files not 
+used for development. Never use these directories for making changes. Each holds two clones and counts as a single 
+worktree, with the identifier "dogfood" or "fishfood", which only one session should use at a time.
 
 In cases where you need to read the latest content of a repository without modifying it, e.g. to read a skill from 
 the labs repo, or to read the CFC specs, you may identify the "root" main worktree as the worktree to use; the 

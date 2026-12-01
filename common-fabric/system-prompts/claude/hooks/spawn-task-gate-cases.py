@@ -29,7 +29,8 @@ only look as if they might.
 
 No live session is ever waiting for the brief of an offer that this file
 made, so the cases for briefs hand the gate made-up live sessions and app
-records directly, in this process.
+records directly, in this process. The cases for the dogfood and fishfood
+instances do the same, with a gate that reads a made-up home directory.
 
 A case that gives no title gets one that fits the worktree its prompt
 names, so that it checks the prompt. The cases for the title give their
@@ -48,14 +49,22 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from unittest import mock
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                     "spawn-task-gate.py")
 SESSION_ID = "spawn-task-gate-cases"
 
-_spec = importlib.util.spec_from_file_location("gate", HOOK)
-gate = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(gate)
+
+def load_gate(**environment):
+    spec = importlib.util.spec_from_file_location("gate", HOOK)
+    module = importlib.util.module_from_spec(spec)
+    with mock.patch.dict(os.environ, environment):
+        spec.loader.exec_module(module)
+    return module
+
+
+gate = load_gate()
 
 
 def fitting_title(prompt):
@@ -222,22 +231,105 @@ BRIEFS = [
 ]
 
 
-def brief(sessions, prompt):
-    """The gate's decision on a brief that PARENT sends for the offer
-    "task_1", made in this process with the given live sessions and the
-    records in RECORDS, as (decision, what it said)."""
-    payload = {"tool_input": {"proposal_id": "task_1",
-                              "prompt": prompt + "\n\nDo it."},
-               "cwd": "/", "session_id": PARENT.id}
+def judge(judging, sessions, cwd, tool_input):
+    """The decision of the gate `judging` on a call that PARENT makes from
+    `cwd`, made in this process with the given live sessions and the records
+    in RECORDS, as (decision, what it said)."""
+    payload = {"tool_input": tool_input, "cwd": cwd, "session_id": PARENT.id}
     written = io.StringIO()
     with contextlib.redirect_stdout(written):
         try:
-            gate.check(payload, lambda: sessions,
-                       lambda session: RECORDS.get(session.host, {}))
+            judging.check(payload, lambda: sessions,
+                          lambda session: RECORDS.get(session.host, {}))
         except SystemExit:
             pass
     body = written.getvalue().strip()
     return interpret(json.loads(body) if body else None)
+
+
+def brief(sessions, prompt):
+    """The gate's decision on a brief that PARENT sends for the offer
+    "task_1"."""
+    return judge(gate, sessions, "/", {"proposal_id": "task_1",
+                                       "prompt": prompt + "\n\nDo it."})
+
+
+def worker(title, cwd="/"):
+    return gate.Session("holder", cwd, title, "Claude session", None)
+
+
+def instance_cases():
+    """Each case for the dogfood and fishfood instances, as (label, whether
+    the gate decided it the way it should, what it said), in a made-up home
+    directory. There, dogfood holds a clone with uncommitted changes, the
+    contraptions repository has uncommitted changes, and the settings
+    repository is clean."""
+    with tempfile.TemporaryDirectory() as home:
+        dev = os.path.join(home, "dev")
+        commonfabric = os.path.join(dev, "commonfabric")
+        fishfood = os.path.join(commonfabric, "fishfood")
+        os.makedirs(os.path.join(commonfabric, "weaver", "root"))
+        for tree in ("commonfabric/fishfood/cfs", "commonfabric/fishfood/weaver",
+                     "commonfabric/dogfood/cfs", "commonfabric/dogfood/weaver",
+                     "settings", "contraptions"):
+            subprocess.run(["git", "init", "-q", os.path.join(dev, tree)],
+                           check=True)
+        for tree in ("commonfabric/dogfood/weaver", "contraptions"):
+            with open(os.path.join(dev, tree, "scratch.txt"), "w",
+                      encoding="utf-8"):
+                pass
+        judging = load_gate(HOME=home)
+
+        # The label, the live sessions, the prompt, the phrase a denial must
+        # carry ("" when the call is to be allowed), and optionally the title
+        # and the working directory.
+        used = "in use by the Claude session"
+        title = "dogfood, fishfood, settings: ⚙️ Do it"
+        for label, sessions, prompt, phrase, *extra in [
+            ("free", [], "Use fishfood", ""),
+            ("free, by path inside", [], "Use %s/cfs" % fishfood, ""),
+            ("free, not in title", [], "Use %s/cfs" % fishfood,
+             "opens with \"fishfood: \"", "⚙️ Do it"),
+            ("held by a title", [worker("ωU3, Fishfood: 🐤 Update")],
+             "Use fishfood", used),
+            ("held by a title, by path inside", [worker("fishfood: 🐤 Update")],
+             "Use %s/weaver/apple" % fishfood, used),
+            ("held by a session in it", [worker("🐤 Update", fishfood)],
+             "Use fishfood", used),
+            ("held by a session in a clone",
+             [worker("🐤 Update", os.path.join(fishfood, "weaver", "apple"))],
+             "Use fishfood", used),
+            ("other instance held", [worker("dogfood: 🐤 Update")],
+             "Use fishfood", ""),
+            ("session beside it", [worker("🐤 Update", commonfabric),
+                                   worker("🐤 Update", fishfood + "s")],
+             "Use fishfood", ""),
+            ("worktree of a repository in it held", [worker("ωZQ: 🐤 Update")],
+             "Use fishfood", ""),
+            ("uncommitted changes in a clone", [], "Use dogfood", ""),
+            ("repository, free", [], "Use settings", ""),
+            ("uncommitted changes in a repository", [], "Use contraptions",
+             "uncommitted changes"),
+            ("with a code", [], "Use fishfood-E0",
+             "does not open by naming a worktree"),
+            ("misspelled", [], "Use fishfoods",
+             "does not open by naming a worktree"),
+            ("own", [], "Use fishfood", "this session is working in", title,
+             os.path.join(fishfood, "cfs")),
+            ("offer, free", [], "", "", "fishfood: ⚙️ Do it"),
+            ("offer, held", [worker("fishfood: 🐤 Update")], "", used),
+        ]:
+            given, cwd = extra + [title, commonfabric][len(extra):]
+            decision, detail = judge(judging, sessions, cwd, {
+                "prompt": prompt, "title": given, "initiation": "offer"})
+            yield (label, phrase in detail
+                   and decision == ("DENY" if phrase else "ALLOW"),
+                   "%-6s %s" % (decision, detail))
+        for path in ("contraptions", "settings", "usable-git",
+                     "commonfabric/dogfood", "commonfabric/fishfood"):
+            found = judging.from_path(os.path.join(dev, path, "src"))[:2]
+            name = os.path.basename(path)
+            yield "path inside %s" % name, found == (name, name), found[0]
 
 
 def codex_threads_read():
@@ -282,18 +374,9 @@ def paths_through_linked_home():
                    os.path.join(home, "dev", "commonfabric", "loom", "Z9"),
                    os.path.join(commonfabric, "cfs", "Z9"),
                    os.path.join(home, "dev")]
-        program = ("import importlib.util, json, sys\n"
-                   "spec = importlib.util.spec_from_file_location('gate', %r)\n"
-                   "gate = importlib.util.module_from_spec(spec)\n"
-                   "spec.loader.exec_module(gate)\n"
-                   "print(json.dumps([gate.from_path(path)[:2] "
-                   "for path in sys.argv[1:]]))" % HOOK)
-        finished = subprocess.run([sys.executable, "-c", program] + spelled,
-                                  capture_output=True, text=True,
-                                  env={**os.environ, "HOME": home})
-    found = json.loads(finished.stdout) if finished.returncode == 0 else None
-    return found == [["cfs", "Z9"], ["cfs", "Z9"], ["cfs", "Z9"],
-                     ["path", spelled[3]]]
+        found = list(map(load_gate(HOME=home).from_path, spelled))
+    return [each[:2] for each in found] == [
+        ("cfs", "Z9"), ("cfs", "Z9"), ("cfs", "Z9"), ("path", spelled[3])]
 
 
 def app_records_read():
@@ -359,6 +442,10 @@ TITLES = [
     ("web-weaver-A1: 🧱 Full repository name", {("web", "A1")}),
     ("b0, ωu3: 🧱 Lowercase names", {("labs", "B0"), ("weaver", "U3")}),
     ("D4, #35657: 🐤 Pull request in the list", {("labs", "D4")}),
+    ("dogfood, Fishfood: 🧱 Both instances",
+     {("dogfood", "dogfood"), ("fishfood", "fishfood")}),
+    ("dogfoods, fishfood-E0, dog-food: 🧱 No instance", set()),
+    ("🧱 Update fishfood: dogfood comes later", set()),
     ("CI: red main on B3", {("labs", "CI")}),
     ("Fix: bug", set()),
     ("🧱 Compare A, B0: which is better", set()),
@@ -637,21 +724,6 @@ def cases(sessions):
          "the prompt is empty", "", {"initiation": "own_initiative"}),
     ]
 
-    single = next((repository for repository in gate.SINGLE_COPIES
-                   if free(sessions, repository, [repository], True)), None)
-    if single:
-        listed.append(("single copy", "Use %s\n\nDo it." % single, here,
-                       "ALLOW"))
-        listed.append(("single copy, title without name", "Use %s\n\nDo it."
-                       % single, here, "DENY", SESSION_ID,
-                       "opens with \"%s: \"" % single, "⚙️ Do it"))
-        listed.append(("own single copy", "Use %s\n\nDo it." % single,
-                       gate.worktree_path(single, single), "DENY",
-                       SESSION_ID, "this session is working in"))
-    else:
-        skipped.append("No repository with a single copy is free, so none is "
-                       "checked for being allowed.")
-
     for former, kind, name in (("loom", "cfs", cfs),
                                ("commonfabric-weaver", "weaver", weaver)):
         if not os.path.islink(os.path.join(here, former)):
@@ -749,6 +821,10 @@ def main():
         print("%-4s brief %-32s -> %-6s %s"
               % ("ok" if good else "FAIL", label, decision,
                  detail.replace("\n", " ")[:80]))
+    for label, good, detail in instance_cases():
+        wrong += 0 if good else 1
+        print("%-4s instance, %-35s -> %s" % (
+            "ok" if good else "FAIL", label, detail.replace("\n", " ")[:80]))
     good = codex_threads_read()
     wrong += 0 if good else 1
     print("%-4s Codex threads that hold worktrees leave out subagents' threads"

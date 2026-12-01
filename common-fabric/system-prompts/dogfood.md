@@ -11,6 +11,12 @@ Nobody develops in these clones. Never commit, branch, or edit files in them. Ea
 pristine: on `main`, identical to `origin/main` for `weaver` and identical to `origin/main-green` for 
 `cfs`, with no local modifications. Development happens in other worktrees; leave those alone.
 
+Only one session uses an instance at a time. To claim an instance, list its worktree identifier in your session 
+title, then run `~/bin/agent-sessions show --worktree IDENTIFIER`. If that lists a session other than yours, ask 
+it whether it has finished with the instance before you change anything. If it has not finished, or you cannot 
+find out, remove the identifier from your title, report what you found, and stop. Otherwise, remove the identifier 
+from your title once you have nothing left to do with the instance.
+
 
 ## Dogfood configuration
 
@@ -29,11 +35,12 @@ When using these directories, e.g. as part of updating dogfood as described belo
 When asked to update the dogfood Weaver, bring the installed Weaver up to date with `main` and confirm that it is 
 running, by following these steps:
 
-1. Check the `~/dev/commonfabric/dogfood/weaver` and `~/dev/commonfabric/dogfood/cfs` worktrees. If 
-they are not pristine, find out why before you change anything. One known cause: opening the Xcode project in the 
-Xcode app rewrites the project file. The repository forbids hand-editing that file, because it is generated from a 
-spec. Copy any modified file to a scratch location, then restore the committed version with `git show HEAD:<path> 
-> <path>`. Do not use `git checkout`, `git restore` or `git stash`. Report what you found.
+1. Claim dogfood, as described above. Then check the `~/dev/commonfabric/dogfood/weaver` and 
+`~/dev/commonfabric/dogfood/cfs` worktrees. If they are not pristine, find out why before you change anything. One 
+known cause: opening the Xcode project in the Xcode app rewrites the project file. The repository forbids 
+hand-editing that file, because it is generated from a spec. Copy any modified file to a scratch location, then 
+restore the committed version with `git show HEAD:<path> > <path>`. Do not use `git checkout`, `git restore` or 
+`git stash`. Report what you found.
 
 2. Fetch and fast-forward `main` from `origin` in `~/dev/commonfabric/dogfood/weaver`. If nothing is 
 new and the installed build already matches `main`, say so and skip steps 4 to 6 below. (Do not do this for the 
@@ -90,14 +97,17 @@ is missing, which the Weaver deploy reports.
 
 To update fishfood:
 
-1. Check that both clones are clean, as in step 1 above.
+1. Claim fishfood, as described above. Then check that both clones are clean, as in step 1 above.
 
 2. Read the current release: `git -C ~/dev/commonfabric/infra/root fetch origin`, then `git -C 
 ~/dev/commonfabric/infra/root show origin/main:releases/rapids.json`. Note its `release`, `loom.sha` and 
 `weaver.sha`.
 
 3. In each clone, `git fetch origin`, then `git checkout --detach` the commit the release names for it (`loom.sha` 
-for `cfs`, `weaver.sha` for `weaver`).
+for `cfs`, `weaver.sha` for `weaver`). If `weaver` was already there and the installed build already matches it, 
+say so, skip step 5 below, and in step 6 check only what that step lists for fishfood and that the app is running. 
+(Do not skip step 4 when `cfs` was already there. The commit checked out does not show which commit the running CFS 
+was started from.)
 
 4. Run `loom update fishfood --skip-pull`, then check `loom status fishfood`.
 

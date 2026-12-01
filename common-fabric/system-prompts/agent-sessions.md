@@ -42,8 +42,8 @@ summary of its last turn, and a Codex thread's first message.
 
 - `--session ID`: a session's ID, or the start of one: a Claude desktop session's ID (with or without `local_`),
   the ID of any Claude Code session that ran it, which names its transcript file, or a Codex thread's ID;
-- `--worktree WORKTREE`: a worktree, written as its identifier (`VB`, `ωLF`, `ℂEJ`, `INFRAE0`, `deno1`,
-  `specs-CF`, `contraptions`), as `labs VB`, or as a path, which picks out the sessions that claim the worktree and
+- `--worktree WORKTREE`: a worktree, written as its identifier (`VB`, `ωLF`, `ℂEJ`, `INFRAE0`, `deno1`, `specs-CF`,
+  `contraptions`, `fishfood`), as `labs VB`, or as a path, which picks out the sessions that claim the worktree and
   the sessions stacked on it.
 
 Each option can be given more than once, and `show` prints every session that any of the names picks out. With

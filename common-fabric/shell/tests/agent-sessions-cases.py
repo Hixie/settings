@@ -207,7 +207,8 @@ def build():
     commit past it, EK with uncommitted changes, and VA to VH and EZ, which
     are not repositories;
     cfs EM on origin's main and EJ; infra EP on a repository with no remote,
-    and E0; fbrc.social E0 and E1 on origin's main; contraptions. Not on disk: cfs FG and EG."""
+    and E0; fbrc.social E0 and E1 on origin's main; contraptions; and the dogfood and
+    fishfood directories. Not on disk: cfs FG and EG."""
     commonfabric = os.path.join(HOME, "dev", "commonfabric")
     repository(LABS, "upstream", ["EF", "1A", "2B", "EA", "EH", "EK", "EQ"])
     for code in ("EA", "EH"):
@@ -220,7 +221,8 @@ def build():
     repository(os.path.join(commonfabric, "fbrc.social"), "origin", ["E0", "E1"])
     for path in ("labs/VA", "labs/VB", "labs/V5", "labs/VC", "labs/VD", "labs/VE/src",
                  "labs/VF", "labs/VG", "labs/VH", "labs/EZ",
-                 "cfs/EJ", "infra/E0", "../contraptions"):
+                 "cfs/EJ", "infra/E0", "../contraptions", "dogfood/cfs",
+                 "fishfood/weaver/apple"):
         os.makedirs(os.path.join(commonfabric, path))
     hooks = os.path.join(HOME, ".claude", "hooks")
     os.makedirs(hooks)
@@ -258,6 +260,10 @@ def build():
                         records=[user("go"), assistant("running", stop="tool_use")]),
         "unlisted": running(17, "📚 Android photos"),
         "dotted": running(41, "fbrc.social-E0: 🧱 Move jobs"),
+        "fishfood": running(42, "fishfood: 🐤 Update fishfood"),
+        "in-fishfood": running(43, "🧱 Works in a fishfood clone", cwd=os.path.join(
+            commonfabric, "fishfood", "weaver", "apple")),
+        "dogfood": running(44, "dogfood: 🧱 Update dogfood"),
         "moved": desktop(18, "🧱 Moved away", cwd=os.path.join(HOME, "dev", "gone"),
                          lastActivityAt=idle, records=FINISHED),
         "long-tail": desktop(21, "🧱 Long tail", records=FINISHED + [
@@ -444,6 +450,12 @@ class Titles(unittest.TestCase):
         title = agent_sessions.parse_title("VA, fbrc-social-E0: 🧱 Move jobs")
         self.assertEqual(title.worktrees, {("labs", "VA")})
         self.assertEqual(title.unrecognised, ["fbrc-social-E0"])
+
+    def test_instances(self):
+        title = agent_sessions.parse_title("VA, Dogfood, fishfood-1: 📚 (fishfood) Update it")
+        self.assertEqual(title.worktrees, {("labs", "VA"), ("dogfood", "dogfood")})
+        self.assertEqual(title.bases, [("fishfood", "fishfood")])
+        self.assertEqual(title.unrecognised, ["fishfood-1"])
 
     def test_no_worktrees(self):
         title = agent_sessions.parse_title("⏸️ Owner attestation (draft)")
@@ -651,6 +663,10 @@ class Show(unittest.TestCase):
             self.assertEqual(ids(query), {IDS["dotted"]}, query)
         self.assertEqual(ids("fbrc.social-E1"), set())
         self.assertEqual(ids(os.path.join(HOME, "dev", "contraptions")), {IDS["unguarded"]})
+        for query in ("fishfood", "Fishfood", "~/dev/commonfabric/fishfood",
+                      "~/dev/commonfabric/fishfood/cfs"):
+            self.assertEqual(ids(query), {IDS["fishfood"], IDS["in-fishfood"]}, query)
+        self.assertEqual(ids("dogfood"), {IDS["dogfood"]})
 
     def test_a_short_name_is_read_in_the_kind_given(self):
         self.assertEqual({row["id"] for row in run("show", "--worktree", "1a")[0]},
@@ -664,6 +680,8 @@ class Show(unittest.TestCase):
         self.assertIn("show needs at least one of --session, --worktree", err)
         for option, value, error in (("--worktree", "nowhere at all",
                                       "'nowhere at all' names no worktree"),
+                                     ("--worktree", "fishfood-1",
+                                      "'fishfood-1' names no worktree"),
                                      ("--session", "", "an ID cannot be empty"),
                                      ("--session", "local_", "an ID cannot be empty"),
                                      ):
@@ -721,7 +739,8 @@ class Worktrees(unittest.TestCase):
     def test_claimed_worktrees(self):
         self.assertEqual(set(self.trees), {"VA", "VB", "V5", "VC", "VD", "VE", "VF", "VG",
                                            "VH", "VZ", "EQ", "1A", "ℂEJ", "ℂFG", "ℂEG",
-                                           "INFRAE0", "fbrc.social-E0", "contraptions"})
+                                           "INFRAE0", "fbrc.social-E0", "contraptions",
+                                           "dogfood", "fishfood"})
 
     def test_holders_are_the_gates(self):
         live = gate.live_sessions()
@@ -739,6 +758,8 @@ class Worktrees(unittest.TestCase):
         self.assertFalse(self.trees["ℂFG"]["exists"])
         self.assertTrue(self.trees["ℂEJ"]["exists"])
         self.assertEqual(self.trees["ℂFG"]["heldBy"], [])
+        self.assertTrue(self.trees["fishfood"]["exists"])
+        self.assertEqual(self.trees["dogfood"]["heldBy"], [ref(IDS["dogfood"])])
 
     def test_query(self):
         rows, _ = run("worktrees", "VB", "labs V5", "EF")
@@ -775,6 +796,8 @@ class Check(unittest.TestCase):
         self.assertIn("INFRAE0 is held by 2 sessions", conflicts)
         self.assertIn("ℂEJ is held by 2 sessions", conflicts)
         self.assertNotIn("VB", conflicts)
+        self.assertIn("fishfood is held by 2 sessions", conflicts)
+        self.assertNotIn("dogfood is held", conflicts)
         self.assertEqual(len(found["unguarded"]), 1)
         self.assertIn("contraptions is claimed only by", found["unguarded"][0])
         bases = "\n".join(found["unheld-base"])
@@ -850,8 +873,9 @@ class Free(unittest.TestCase):
         self.assertEqual(run("free", "labs", "--prefix", "v")[0], [])
         self.assertEqual([row["worktree"] for row in run("free", "labs", "--prefix", "e")[0]],
                          ["EF"])
-        self.assertEqual(run("free", "contraptions")[1],
-                         "agent-sessions: contraptions is not a repository with worktrees")
+        for directory in ("contraptions", "dogfood", "fishfood"):
+            self.assertEqual(run("free", directory)[1],
+                             "agent-sessions: %s is not a repository with worktrees" % directory)
 
 
 class Cache(unittest.TestCase):

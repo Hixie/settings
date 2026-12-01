@@ -47,7 +47,8 @@ agent and not by the user, and that the user therefore is not familiar with the 
 When choosing a worktree, use the steps for [choosing a worktree](identifying-worktrees.md).
 
 Once you have picked one, if it exists already, reset it to pristine condition before spawning the session or 
-writing the agent instructions. If it does not exist, you may let the session create it itself.
+writing the agent instructions, unless it is [dogfood or fishfood](dogfood.md). If it does not exist, you may let 
+the session create it itself.
 
 Before actually spawning a new session in this way, check open PRs and Claude and Codex sessions, and Claude's 
 pending session queue, for existing work in this area, to avoid duplicate efforts. 
@@ -99,6 +100,7 @@ in, and nothing else, e.g.:
 - `Use cfs XX` or `use ℂXX` for a cfs worktree
 - `Use denoXX` for a deno worktree
 - `Use gvisor-XX` for a gvisor worktree (or `REPO-XX` generally for any commonfabric worktree)
+- `Use dogfood` or `Use fishfood` for [those instances](dogfood.md)
 - `Use PATH` for any other directory, given as an absolute or `~`-prefixed path
 
 A path into one of the worktrees above is checked as that worktree.
@@ -107,10 +109,11 @@ The gate also checks that it is outside the range reserved for Codex: worktree c
 
 Every worktree then goes through three more checks. It must not be the worktree the current session is working in. 
 No other session may be working in it, where the sessions are the running Claude Code sessions and the Codex 
-threads that have not been archived. Its working tree must have no uncommitted changes. A session counts as 
-working in a worktree when the worktree list at the start of its session title names it, or when the session's 
-working directory is inside the worktree. Sessions mostly stay in the directory they were started in, so the title 
-is usually the only record of where a session works.
+threads that have not been archived. Its working tree must have no uncommitted changes; the gate does not 
+check the clones in dogfood and fishfood for that. A session counts as working in a worktree when the worktree list 
+at the start of its session title names it, or when the session's working directory is inside the worktree. 
+Sessions mostly stay in the directory they were started in, so the title is usually the only record of where a 
+session works.
 
 A worktree need not exist, because the session that is given it creates it. A directory given by its path must 
 exist.

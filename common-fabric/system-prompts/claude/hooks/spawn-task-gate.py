@@ -49,9 +49,8 @@ CODE = r"[0-9A-Za-z]{1,2}"
 # words that name the family in a first line of the form "Use REPO XX"; the
 # pattern that comes before the code in a worktree identifier, as in "ωU3",
 # whose first alternative is how the gate writes it; and the pattern the code
-# matches. A repository with a single copy has no
-# words, and its name for its code with nothing before it, so its identifier
-# is its name.
+# matches. A directory with a single copy has no words, and its name for its
+# code with nothing before it, so its identifier is its name.
 Family = namedtuple("Family", "parent names mark code")
 
 # Common Fabric repositories whose worktrees have a name other than the
@@ -71,8 +70,11 @@ COMMONFABRIC_REPOSITORIES = {
 # and the directory under ~/dev that holds them.
 OTHER_REPOSITORIES = {"deno": "denoland", "cliffy": "cliffy"}
 
-# Repositories with a single copy, directly under ~/dev.
-SINGLE_COPIES = ("contraptions", "settings", "usable-git")
+# Directories with a single copy, by name, and the directory that holds each:
+# repositories, and the dogfood and fishfood instances, each of which is a
+# directory of clones.
+SINGLE_COPIES = {"contraptions": DEV, "settings": DEV, "usable-git": DEV,
+                 "dogfood": COMMONFABRIC, "fishfood": COMMONFABRIC}
 
 
 @functools.cache
@@ -96,8 +98,8 @@ def families():
     for kind, directory in OTHER_REPOSITORIES.items():
         listed.append((kind, Family(os.path.join(DEV, directory), (kind,),
                                     kind, CODE)))
-    for repository in SINGLE_COPIES:
-        listed.append((repository, Family(DEV, (), "", re.escape(repository))))
+    for name, parent in SINGLE_COPIES.items():
+        listed.append((name, Family(parent, (), "", re.escape(name))))
     found = dict(listed)
     if len(found) != len(listed):
         kinds = [kind for kind, _ in listed]
@@ -459,6 +461,8 @@ def occupant(kind, name, directory, others):
 
 
 def worktree_is_dirty(directory):
+    """Whether a git working tree has uncommitted changes. A directory of
+    clones is not a working tree; the session given one checks the clones."""
     result = subprocess.run(["git", "-C", directory, "status", "--porcelain"],
                             capture_output=True, text=True)
     if result.returncode != 0:

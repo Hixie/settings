@@ -17,6 +17,8 @@ workflow run attempt and the `job` whose log holds the failure. A `lastRun` long
 the test any more, so check that the test still exists before deflaking it. When you are told to deflake a test by 
 name rather than by URL, start there.
 
+Skip any test in `flaky.json` whose `fix.status` is `tentative`; its fix has already merged.
+
 If the failure is on main or is a flake reproducible on main, create a new test case that reliably triggers the 
 failure. This test case should be one that fails reliably when the flake is present, and passes only if it is 
 fixed. Once the test has been created and reliably reproduces the failure (by failing with the same symptoms as 
@@ -31,6 +33,12 @@ laundry](topics.md), use the same identity in your commit message.
 In the event that a failure cannot be attributed because there are insufficient logs in CI, you may instead 
 improve the CI situation to include appropriate logging. In this case, inform the user that you have failed to 
 deflake but are instead taking this backup path to help deflakers in the future.
+
+After your PR merges (state 🪻), mark each test that you fixed: send a `PUT` to 
+https://dashboard.saga-castor.ts.net/test-selection/flaky/fixes with the JSON body `{"commit": "<full hash of the 
+merged commit on main>", "tests": [<the tests' entries from flaky.json>]}`. If a test in the response has the 
+`fix.status` `failed`, it has already failed with your fix, so the flake is not fixed. Tests that are not in 
+`flaky.json` cannot be marked and need no mark.
 
 If you complete your work and have not solved the flake, add "FAILED TO DEFLAKE" to the FOOTER LINE.
 

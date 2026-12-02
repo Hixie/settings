@@ -96,11 +96,19 @@ stacked on them, no pending card names them, they have no uncommitted changes, a
 is on the repository's main branch, as last fetched (upstream's when the repository has an upstream remote, origin's
 otherwise). Those are the worktrees that can be cleaned up or given to a new session. `--harness claude` keeps only
 the codes set aside for Claude, which start with a letter, and `--harness codex` only those for Codex, which start
-with a digit. `--prefix X` keeps only the codes that start with X. Use it to choose within the range of codes that a
-repository's own rules set aside for a kind of work: `free labs --prefix B` lists only B0 to BZ, the labs worktrees
-for follow-up work, and `free weaver --prefix F` only F0 to FZ, the weaver worktrees for flaky tests. `free` knows
-nothing of those rules itself. `--unlanded` adds the worktrees whose commit is not on main, which may hold work that
-has not landed, or work that landed as a squashed commit.
+with a digit. `--prefix X` keeps only the codes that start with X, which is one or two letters or digits. Use it to
+choose within the range of codes that a repository's own rules set aside for a kind of work: `free labs --prefix B`
+lists only B0 to BZ, the labs worktrees for follow-up work, and `free weaver --prefix F` only F0 to FZ, the weaver
+worktrees for flaky tests. `free` knows nothing of those rules itself. `--unlanded` adds the worktrees whose commit is
+not on main, which may hold work that has not landed, or work that landed as a squashed commit.
+
+When `--prefix X` is given and none of the worktrees it lists is on main, `free` also suggests a worktree that does not
+exist yet, which can be given to a new session to create: the first two-character code in base 36 order that starts
+with X, is set aside for the harness given (any harness, without `--harness`), has no directory, is not listed by git
+as a worktree of the repository, and that no session claims or is stacked on and no pending card names. The text line
+for it ends with
+`(does not exist yet)`. In JSON, its `exists` is false, and its `branch` and `landed` are null. Every other worktree
+has `exists` true. `free` exits with an error when it needs git's list of worktrees and git cannot give it.
 
 `wake` does the reading that [the waking-up instructions](wake_up.md) ask for when someone says to wake everyone
 up. It lists the current sessions (see `--all`) whose last turn was interrupted (`wake`), and those whose last turn

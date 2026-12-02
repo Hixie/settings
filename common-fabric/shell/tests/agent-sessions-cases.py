@@ -210,8 +210,9 @@ def repository(parent, remote, worktrees):
 
 def build():
     """Worktrees: labs EF, 1A, 2B, EN and EQ on upstream's main, EA and EH one
-    commit past it, EK with uncommitted changes, and VA to VH and EZ, which
-    are not repositories;
+    commit past it, EK with uncommitted changes, f0, which git lists in
+    lower case but whose directory is gone, and VA to VH and EZ, which are
+    not repositories;
     cfs EM on origin's main and EJ; infra EP on a repository with no remote,
     and E0; fbrc.social E0 and E1 on origin's main; the main worktrees of those
     repositories and of weaver; contraptions; the dogfood and fishfood
@@ -224,6 +225,9 @@ def build():
     # An origin whose main branch has EH's commit, which upstream's does not.
     git("-C", os.path.join(LABS, "root"), "update-ref", "refs/remotes/origin/main", "eh")
     write(os.path.join(LABS, "EK", "scratch.txt"), "uncommitted")
+    git("-C", os.path.join(LABS, "root"), "worktree", "add", "-q", "-b", "f0",
+        os.path.join(LABS, "f0"))
+    shutil.rmtree(os.path.join(LABS, "f0"))
     repository(os.path.join(commonfabric, "cfs"), "origin", ["EM"])
     repository(os.path.join(commonfabric, "infra"), None, ["EP"])
     repository(os.path.join(commonfabric, "fbrc.social"), "origin", ["E0", "E1"])
@@ -967,12 +971,58 @@ class Free(unittest.TestCase):
                          [("INFRAEP", False)])
 
     def test_prefix_and_other_repositories(self):
-        self.assertEqual(run("free", "labs", "--prefix", "v")[0], [])
         self.assertEqual([row["worktree"] for row in run("free", "labs", "--prefix", "e")[0]],
                          ["EF"])
         for directory in ("contraptions", "dogfood", "fishfood"):
             self.assertEqual(run("free", directory)[1],
                              "agent-sessions: %s is not a repository with worktrees" % directory)
+
+    def test_git_does_not_use_an_enclosing_repository(self):
+        weaver = os.path.join(os.path.dirname(LABS), "weaver")
+        git("init", "-q", weaver)
+        self.addCleanup(shutil.rmtree, os.path.join(weaver, ".git"))
+        self.assertIn("agent-sessions: cannot list the worktrees of %s: "
+                      % os.path.join(weaver, "root"), run("free", "weaver", "--prefix", "E")[1])
+
+    def test_suggests_a_worktree_to_create(self):
+        def free(*argv):
+            return [(row["worktree"], row["exists"]) for row in run("free", *argv)[0]]
+        # V0 is the first code that starts with V, and has no directory.
+        self.assertEqual(free("labs", "--prefix", "v"), [("V0", False)])
+        self.assertEqual(run("free", "labs", "--prefix", "V")[0][0],
+                         {"worktree": "V0", "path": os.path.join(LABS, "V0"),
+                          "exists": False, "branch": None, "landed": None})
+        self.assertEqual(text("free", "labs", "--prefix", "v"),
+                         "V0  %s  (does not exist yet)\n" % os.path.join(LABS, "V0"))
+        # F0 is still a worktree as far as git knows, though git spells it f0.
+        self.assertEqual(free("labs", "--prefix", "F"), [("F1", False)])
+        # The main worktree of weaver is not a repository, and Deno's does not
+        # exist.
+        for repository, root in (("weaver", os.path.join(os.path.dirname(LABS), "weaver")),
+                                 ("deno", os.path.join(HOME, "dev", "denoland"))):
+            self.assertIn("agent-sessions: cannot list the worktrees of %s: "
+                          % os.path.join(root, "root"),
+                          run("free", repository, "--prefix", "E")[1])
+        self.assertEqual(text("free", "deno"), "no free deno worktrees\n")
+        self.assertEqual(free("labs", "--prefix", "3"), [("30", False)])
+        self.assertEqual(free("labs", "--prefix", "3", "--harness", "codex"), [("30", False)])
+        self.assertEqual(free("labs", "--prefix", "e2"), [("E2", False)])
+        # A free worktree on main means there is no suggestion; one that is
+        # not on main does not.
+        self.assertEqual(free("labs", "--prefix", "e"), [("EF", True)])
+        self.assertEqual(free("cfs", "--prefix", "e"), [("ℂEM", True)])
+        self.assertEqual(free("infra", "--prefix", "e", "--unlanded"),
+                         [("INFRAEP", True), ("INFRAE1", False)])
+        # VZ is claimed though it does not exist, EO is named by a pending
+        # card, F0 is listed by git, EZ is a directory that is not a worktree,
+        # and codes that start with 3 are set aside for Codex.
+        for prefix, *more in (("VZ",), ("eo",), ("f0",), ("ez",), ("3", "--harness", "claude")):
+            self.assertEqual(text("free", "labs", "--prefix", prefix, *more),
+                             "no free labs worktrees\n", prefix)
+        for prefix in ("VZZ", "?", "ß"):
+            _, err, code = invoke("free", "labs", "--prefix", prefix)
+            self.assertEqual(code, 2, prefix)
+            self.assertIn("%r does not start a worktree code" % prefix, err)
 
 
 class Cache(unittest.TestCase):

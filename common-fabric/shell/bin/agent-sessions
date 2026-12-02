@@ -18,6 +18,7 @@ import json
 import os
 import re
 import sqlite3
+import string
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -1149,8 +1150,10 @@ def command_search(args, sessions):
 
 
 def git(directory, *arguments):
-    return subprocess.run(["git", "-C", directory, *arguments],
-                          capture_output=True, text=True)
+    """Runs git in `directory`, which fails rather than finding a repository
+    in a directory above it."""
+    return subprocess.run(["git", "-C", directory, *arguments], capture_output=True, text=True,
+                          env=dict(os.environ, GIT_CEILING_DIRECTORIES=os.path.dirname(directory)))
 
 
 def landed(directory):
@@ -1180,6 +1183,41 @@ def candidate(path, unlanded):
     return branch or "(detached)", on_main
 
 
+def code_harness(code):
+    """The harness for which a worktree code is set aside: Codex for codes
+    that start with a digit, and Claude for the others."""
+    return "codex" if code[0].isdigit() else "claude"
+
+
+BASE_36 = string.digits + string.ascii_uppercase
+
+
+def code_prefix(text):
+    """A --prefix: at most two characters of a worktree code, in upper case."""
+    if text and not re.fullmatch(gate.CODE, text):
+        raise argparse.ArgumentTypeError("%r does not start a worktree code" % text)
+    return text.upper()
+
+
+def new_worktree(kind, prefix, harnesses, taken):
+    """The rows that `free` adds for a worktree that can be created: none,
+    or one for the first two-character code, in base 36 order, that starts
+    with `prefix`, is set aside for one of `harnesses`, and names neither a
+    worktree in `taken` nor one that git lists for the repository."""
+    root = gate.worktree_path(kind, gate.MAIN)
+    listing = git(root, "worktree", "list", "--porcelain")
+    if listing.returncode:
+        sys.exit("agent-sessions: cannot list the worktrees of %s: %s"
+                 % (root, listing.stderr.strip()))
+    taken |= {gate.from_path(line.partition(" ")[2])[:2]
+              for line in listing.stdout.splitlines() if line.startswith("worktree ")}
+    return [{"worktree": gate.identifier(kind, code), "path": gate.worktree_path(kind, code),
+             "exists": False, "branch": None, "landed": None}
+            for code in (first + second for first in BASE_36 for second in BASE_36)
+            if code.startswith(prefix) and wanted(harnesses, code_harness(code))
+            and (kind, code) not in taken][:1]
+
+
 def command_free(args, sessions):
     """The worktrees of a repository that no session uses: no current
     session claims them or is stacked on them, no pending card names them,
@@ -1188,7 +1226,10 @@ def command_free(args, sessions):
     the main branch, which may hold work that has not landed, or work that
     landed in a squashed commit.
     With --harness, only the codes set aside for that harness: those that
-    start with a digit for Codex, and the others for Claude."""
+    start with a digit for Codex, and the others for Claude.
+    With --prefix, only the codes that start with it; when none of those is
+    a worktree on the main branch, also the first worktree with such a code
+    that can be created (see new_worktree)."""
     families = gate.families()
     kind = gate.repository(args.repository)
     if kind is None:
@@ -1196,26 +1237,31 @@ def command_free(args, sessions):
                  % args.repository)
     busy = {(t.kind, t.name) for t in worktrees(sessions)
             if t.holders or t.dormant or t.dependents or t.cards}
+    parent = families[kind].parent
+    entries = sorted(os.listdir(parent) if os.path.isdir(parent) else [])
     paths = {}
-    for entry in sorted(os.listdir(families[kind].parent)):
+    for entry in entries:
         name = gate.canonical(kind, entry)
         path = gate.worktree_path(kind, name)
-        harness = "codex" if entry[0].isdigit() else "claude"
         if (re.fullmatch(gate.CODE, entry)
-                and wanted(args.harness, harness)
-                and name.startswith(args.prefix.upper())
+                and wanted(args.harness, code_harness(entry))
+                and name.startswith(args.prefix)
                 and (kind, name) not in busy and os.path.isdir(path)):
             paths[gate.identifier(kind, name)] = path
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = pool.map(candidate, paths.values(), [args.unlanded] * len(paths))
-        found = [{"worktree": identifier, "path": path, "branch": result[0],
-                  "landed": result[1]}
+        found = [{"worktree": identifier, "path": path, "exists": True,
+                  "branch": result[0], "landed": result[1]}
                  for (identifier, path), result in zip(paths.items(), results)
                  if result]
     found.sort(key=lambda tree: not tree["landed"])
-    emit(args, found, ["%s  %s  %s%s" % (
-        tree["worktree"], tree["path"], tree["branch"],
-        "" if tree["landed"] else "  (has commits that are not on main)")
+    if args.prefix and not any(tree["landed"] for tree in found):
+        found += new_worktree(kind, args.prefix, args.harness,
+                              busy | {(kind, gate.canonical(kind, entry)) for entry in entries})
+    emit(args, found, ["%s  %s  %s" % (
+        tree["worktree"], tree["path"],
+        "(does not exist yet)" if not tree["exists"]
+        else tree["branch"] + ("" if tree["landed"] else "  (has commits that are not on main)"))
         for tree in found] or ["no free %s worktrees" % args.repository])
 
 
@@ -1276,8 +1322,9 @@ def main(argv=None):
     free = command("free", command_free, "worktrees of a repository that no "
                    "session uses")
     free.add_argument("repository", help="e.g. labs, cfs, weaver, infra, deno")
-    free.add_argument("--prefix", default="",
-                      help="only codes that start with this, e.g. F")
+    free.add_argument("--prefix", default="", type=code_prefix,
+                      help="only codes that start with this, e.g. F; when no worktree "
+                      "on main has such a code, also suggests one to create")
     free.add_argument("--unlanded", action="store_true",
                       help="also worktrees whose commit is not on main")
     harness(free, "only codes set aside for this harness: those that start with a "

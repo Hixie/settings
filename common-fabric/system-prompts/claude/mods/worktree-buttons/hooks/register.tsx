@@ -1,8 +1,10 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { WorktreeAction, WorktreeAlternate, WorktreeButton } from '../types'
+import { compactionRow, readCompactions, registerCompactions } from './compactions.js'
 import { contextReading, contextSvg, contextText, refreshContext, registerContext, startTurn } from './context.js'
 import { message } from './message.js'
+import { failure, mustRun, run } from './run.js'
 import { hostSession, sort, sortAfter } from './sort-session.js'
 import { parseTitle } from './title.js'
 
@@ -13,7 +15,8 @@ import { parseTitle } from './title.js'
 // beside it; the README lists the labels. After them, the band shows a button
 // for each topic the conversation names, such as top/1234. While the buttons
 // are being worked out, the band shows a spinner in their place. At the right,
-// the band shows how full the context window is.
+// the band shows how full the context window is and, below that, how many
+// times the conversation has been compacted.
 
 const ENTRIES = { plugin: 'worktree-buttons', key: 'entries' } as const
 const PENDING = { plugin: 'worktree-buttons', key: 'pending' } as const
@@ -22,38 +25,6 @@ type PullRequest = { repo: string; branch: string; number: number }
 
 // The exit status of lockf -n when the file does not exist (EX_UNAVAILABLE).
 const LOCKF_MISSING = 69
-
-// Runs a command to its end, with no time limit: a command may wait on the
-// pull request table's lock, or on the person allowing iterm-run's first
-// Apple Event to iTerm2. A command runs in `/` unless it is given a folder, so
-// it does not depend on the session's working directory, which may be a
-// worktree that has since been deleted.
-async function run($: EngineInterface, argv: readonly string[], cwd = '/') {
-  const child = $.process.spawn({ argv, cwd })
-  let stdout = ''
-  let stderr = ''
-  for await (const { stream, text } of child) {
-    if (stream === 'stdout') {
-      stdout += text
-    } else {
-      stderr += text
-    }
-  }
-  const { code, signal } = await child.result
-  return { code, signal, stdout: stdout.replace(/\n$/, ''), stderr: stderr.trim() }
-}
-
-function failure(argv: readonly string[], { code, signal, stderr }: Awaited<ReturnType<typeof run>>) {
-  return new Error(`${argv.slice(0, 2).join(' ')}: ${stderr || signal || `exit ${code}`}`)
-}
-
-async function mustRun($: EngineInterface, argv: readonly string[], cwd: string) {
-  const result = await run($, argv, cwd)
-  if (result.code !== 0) {
-    throw failure(argv, result)
-  }
-  return result.stdout
-}
 
 function lines(text: string) {
   return text === '' ? [] : text.split('\n')
@@ -400,6 +371,7 @@ async function press($: EngineInterface, key: string, label: string, action: Wor
 
 export const register: Register = (on, options) => {
   registerContext(on, options)
+  registerCompactions(on, options)
 
   // Each of these may change the title, the branches, or what the band can
   // show, so the buttons are worked out again once the event is done. A
@@ -410,6 +382,7 @@ export const register: Register = (on, options) => {
     next(e).finally(() => {
       void refresh($)
       void refreshContext($)
+      void readCompactions($)
     }))
   on('session.attach', ($, e, next) => next(e).finally(() => void refresh($)))
   on('turn.complete', ($, e, next) => next(e).finally(() => void refresh($)))
@@ -438,10 +411,11 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const { value: shown = [] } = await $.state.get(ENTRIES)
     const context = await contextReading($)
-    if (e.props.hasSurvey || (shown !== null && shown.length === 0 && context === null)) {
+    const { Box, Button, Progress, Text } = $.ui.resolve(e)
+    const rounds = await compactionRow($, { Button, Text })
+    if (e.props.hasSurvey || (shown !== null && shown.length === 0 && context === null && rounds.row === null)) {
       return next(e)
     }
-    const { Box, Button, Progress, Text } = $.ui.resolve(e)
     const gauge = context === null
       ? null
       : e.surface === 'terminal' ? contextText({ Text }, context) : contextSvg($.ui.resolve(e), context)
@@ -470,7 +444,16 @@ export const register: Register = (on, options) => {
     return (
       <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap={1} width="100%">
         <Box flexShrink={1}>{buttons}</Box>
-        {gauge}
+        {gauge !== null || rounds.row !== null
+          ? (
+            // The gauge keeps its width, so that the room left stays on one
+            // line beside the bar, but an error gives way to the buttons.
+            <Box flexDirection="column" alignItems="center" flexShrink={context?.kind === 'error' || rounds.isError ? 1 : 0}>
+              {gauge}
+              {rounds.row}
+            </Box>
+          )
+          : null}
       </Box>
     )
   })

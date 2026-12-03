@@ -187,8 +187,7 @@ function title(...paragraphs: readonly string[]) {
 }
 
 const HEIGHT = 18
-const LABEL_WIDTH = 60
-const BAR = { x: LABEL_WIDTH + 6, y: 5, width: 96, height: 8 } as const
+const BAR = { x: 0, y: 5, width: 96, height: 8 } as const
 const AGENT = { width: 4, pitch: 6, y: 3, height: 12 } as const
 
 function bar(breakdown: SessionContextBreakdown, rest: string) {
@@ -229,12 +228,14 @@ export function contextSvg({ Box, Svg, Text }: Pick<ElementTable<'desktop' | 'mo
     + title(rest)
     + `<clipPath id="bar"><rect x="${BAR.x}" y="${BAR.y}" width="${BAR.width}" height="${BAR.height}" rx="${BAR.height / 2}"/></clipPath>`
     + `<rect width="${width}" height="${HEIGHT}" fill-opacity="0"/>`
-    + `<text x="${LABEL_WIDTH}" y="13" text-anchor="end" font-family="system-ui, sans-serif" font-size="11" font-weight="500" fill="${URGENCY_FILL[urgency(fullness(breakdown))]}">${left(breakdown)}</text>`
     + `<g clip-path="url(#bar)">${bar(breakdown, rest)}</g>`
     + agentColumns(agents)
     + '</svg>'
+  // The room left is text rather than part of the drawing, so that its box is
+  // as wide as the text and the gauge can be centered on what is below it.
   return (
-    <Box flexShrink={0}>
+    <Box flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
+      <Text tabular size="caption" weight="medium" color={urgency(fullness(breakdown))}>{left(breakdown)}</Text>
       <Svg source={source} alt={summary(breakdown)} width={width} height={HEIGHT} isInteractive />
     </Box>
   )

@@ -27,6 +27,18 @@ export type WorktreeButton = {
 
 export type WorktreeAlternate = { label: string; action: WorktreeAction }
 
+/** The main conversation's compactions. */
+export type Compactions =
+  | {
+    kind: 'counted'
+    /** The ids of the compactions' summaries in the transcript, oldest first. */
+    uuids: readonly string[]
+    /** The text of the latest summary, or '' when there is none. */
+    latest: string
+  }
+  /** Why the transcript could not be read. */
+  | { kind: 'error'; text: string }
+
 declare module 'claude-code' {
   /** The context window as it was last read. */
   export type ContextReading =
@@ -51,6 +63,8 @@ declare module 'claude-code' {
       pending: readonly string[]
       /** The context window, or null while the engine has no figures for it. */
       context: ContextReading | null
+      /** The compactions, or null until the transcript has been read. */
+      compactions: Compactions | null
     }
   }
 }

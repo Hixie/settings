@@ -148,7 +148,7 @@ gauge holds:
 - A column for each agent that has not finished, filled as far as its own window
   is, in the same green, amber, and red. The ten fullest are shown.
 
-While the pointer is on the gauge, a tooltip gives the figures: the model, the
+While the pointer is on the bar or the columns, a tooltip gives the figures: the model, the
 tokens used, the limit, the tokens added since the first request of the latest
 turn (or since that turn compacted the conversation), how much of the last request came from the prompt cache, each
 category, tool schemas that are not loaded, the agents, the five largest memory
@@ -156,9 +156,12 @@ files, MCP servers, custom agents, and skills, and how many of each are loaded.
 On a part of the bar, the tooltip starts with that part's own figures. On an
 agent's column, it gives that agent's figures alone.
 
-The desktop app draws the gauge as an SVG, in which the mod cannot use the
-theme's colors, so `hooks/context.tsx` lists colors that can be told from both a
-light and a dark background. An SVG in the band can have a tooltip, while
+The desktop app draws the room left as text, in the theme's colors, and the bar
+and the columns as an SVG, in which the mod cannot use the theme's colors, so
+`hooks/context.tsx` lists colors that can be told from both a light and a dark
+background. The room left is not part of the SVG so that the gauge's box is no
+wider than what it draws, which keeps it centered over the compaction line
+described below. An SVG in the band can have a tooltip, while
 a card drawn with `Box` would be cut at the band's edge. VS Code and the mobile
 apps draw the SVG without the tooltip. A terminal draws no SVG, so it shows
 text such as `context 24% full, 127k left`, in the same green, amber, and red. That
@@ -171,6 +174,39 @@ main conversation's or an agent's), when an agent reports back, when the engine
 measures the session, as it does after each turn of the main conversation, and
 after a slash command. The gauge is absent until the engine
 has figures, and shows the error when they cannot be read.
+
+When the band is narrow, the gauge and the line under it keep their width, and
+the buttons wrap onto more lines instead. An error in their place gives way to
+the buttons, and is cut short.
+
+## Compaction rounds
+
+Once the main conversation has been compacted, the band shows a dim button
+under the context gauge, centered with it, labeled such as
+`round 3   VIEW SUMMARY`, where the number is one more than how many times the
+conversation has been compacted (the conversation is in its third stretch after
+two compactions). The button is drawn without its frame, in small text, and is
+one button rather than a text and a button so that its padding is the same on
+both sides. A press opens a pane that shows the summary of the latest
+compaction, the text that stands in the conversation in place of what the
+compaction replaced, as Markdown. Before the first compaction, the button is
+not shown.
+
+The mod counts the summaries in the session's transcript file, the lines whose
+JSON object has `isCompactSummary` set to `true`, when the session starts and
+each time the mod loads. It reads the file with `jq` (`/usr/bin/jq` on macOS),
+because a transcript is often larger than the 4 MiB that one `$.fs.read`
+returns. A last line that is not yet complete JSON is one the engine is still
+writing, and is not counted; any other line that is not JSON is an error. The mod also counts each summary the engine appends to the main
+conversation as it compacts it, which it sees as the `user` row of a
+`session.append` event whose `door` is `compaction`. A subagent's compactions
+are not counted. Each summary is counted once, by its id, so a summary that
+was appended but is not yet in the file is still counted when the mod loads
+again. A `/clear`, a resume, or a fork carries on in another transcript without
+a `session.start` event, so the mod counts that transcript's summaries afresh
+when the `SessionStart` hook event says so. When the transcript cannot be read,
+the error is shown in place of the button, and stays after later compactions,
+as the count is then not known.
 
 ## Sorting sessions into sidebar sections
 
@@ -218,7 +254,8 @@ From this folder:
 `claude plugin test` runs `tests/register.test.tsx`, which stands in for the
 session title, the conversation, the pull request table, git, and the commands
 a press runs, `tests/context.test.tsx`, which stands in for the engine's figures
-for the context window, and `tests/sort-session.test.ts`, which stands in for
+for the context window, `tests/compactions.test.tsx`, which stands in for the
+transcript file and the rows a compaction appends, and `tests/sort-session.test.ts`, which stands in for
 the desktop app's session and sidebar tools.
 Run both commands with the Claude Code that the desktop app runs, which is at
 `~/Library/Application Support/Claude/claude-code/VERSION/*/claude.app/Contents/MacOS/claude`

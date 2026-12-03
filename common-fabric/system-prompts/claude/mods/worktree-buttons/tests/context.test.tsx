@@ -95,6 +95,8 @@ function host(on: On, changes: Partial<World> = {}) {
   const world: World = { breakdown: breakdown(0), window: 200_000, agents: [], asked: [], ...changes }
   on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home/hixie' : undefined }))
   on('session.messages', () => ({ value: [] }))
+  // A session that keeps no transcript, and so has had no compactions.
+  on('session.info', () => ({ value: { transcriptPath: '' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.measure', (_, e) => {
     world.during?.()
@@ -143,11 +145,10 @@ async function band($: Engine, surface: 'terminal' | (typeof DRAWN)[number] = 'd
   return { texts, source: String(svg?.props.source ?? ''), props: svg?.props }
 }
 
-// The label of the drawing, with its fill.
+// The room left, as the gauge shows it beside the drawing, with its color.
 async function label($: Engine) {
-  const { source } = await band($)
-  const [, fill, text] = /<text [^>]*fill="([^"]*)">([^<]*)<\/text>/u.exec(source) ?? []
-  return { text, fill }
+  const [{ text, color } = { text: undefined, color: undefined }] = (await band($)).texts
+  return { text, color }
 }
 
 // The tooltip that covers the drawing, as it is read.
@@ -173,19 +174,19 @@ test('the bar shows what is used, then free, then kept, each with its own toolti
 
   for (const surface of DRAWN) {
     const { texts, source, props } = await band($, surface)
-    expect(texts).toEqual([])
+    expect(texts).toEqual([{ text: '127k left', color: 'success' }])
     const inBar = source.slice(source.indexOf('<g clip-path'))
     const rows = [...inBar.matchAll(/<rect x="([^"]*)" [^>]*width="([^"]*)" [^>]*fill="([^"]*)"(?: fill-opacity="([^"]*)")?><title>([^\n]*)\n/gu)]
     expect(rows.map(([, x, width, fill, opacity = '1', title]) => [x, width, fill, opacity, title])).toEqual([
-      ['66.00', '1.92', '#9aa0aa', '1', 'System prompt: 4k (2%)'],
-      ['67.92', '4.80', '#d97757', '1', 'Memory files: 10k (5%)'],
-      ['72.72', '12.48', '#827dbd', '1', 'Messages: 26k (13%)'],
-      ['85.20', '60.96', '#808080', '0.25', 'Free space: 127k (64%)'],
-      ['146.16', '15.84', '#808080', '0.6', 'Autocompact buffer: 33k (17%)'],
+      ['0.00', '1.92', '#9aa0aa', '1', 'System prompt: 4k (2%)'],
+      ['1.92', '4.80', '#d97757', '1', 'Memory files: 10k (5%)'],
+      ['6.72', '12.48', '#827dbd', '1', 'Messages: 26k (13%)'],
+      ['19.20', '60.96', '#808080', '0.25', 'Free space: 127k (64%)'],
+      ['80.16', '15.84', '#808080', '0.6', 'Autocompact buffer: 33k (17%)'],
     ])
-    expect(props).toMatchObject({ width: 162, height: 18, isInteractive: true, alt: 'context 24% full, 127k left' })
+    expect(props).toMatchObject({ width: 96, height: 18, isInteractive: true, alt: 'context 24% full, 127k left' })
   }
-  expect(await label($)).toEqual({ text: '127k left', fill: GREEN })
+  expect(await label($)).toEqual({ text: '127k left', color: 'success' })
   // The breakdown that costs no request.
   expect(new Set(world.asked)).toEqual(new Set(['summary']))
 })
@@ -214,15 +215,15 @@ test('the color of the room left turns as compaction nears', async ($, on) => {
     await start($)
     return label($)
   }
-  expect(await at(100_000)).toEqual({ text: '67k left', fill: GREEN })
-  expect(await at(101_000)).toEqual({ text: '66k left', fill: AMBER })
-  expect(await at(141_000)).toEqual({ text: '26k left', fill: AMBER })
-  expect(await at(142_000)).toEqual({ text: '25k left', fill: RED })
-  expect(await at(166_400)).toEqual({ text: '600 left', fill: RED })
-  expect(await at(180_000)).toEqual({ text: '0 left', fill: RED })
+  expect(await at(100_000)).toEqual({ text: '67k left', color: 'success' })
+  expect(await at(101_000)).toEqual({ text: '66k left', color: 'warning' })
+  expect(await at(141_000)).toEqual({ text: '26k left', color: 'warning' })
+  expect(await at(142_000)).toEqual({ text: '25k left', color: 'error' })
+  expect(await at(166_400)).toEqual({ text: '600 left', color: 'error' })
+  expect(await at(180_000)).toEqual({ text: '0 left', color: 'error' })
   // Without automatic compaction, the window is what runs out.
-  expect(await at(142_000, { autoCompactThreshold: undefined })).toEqual({ text: '58k left', fill: AMBER })
-  expect(await at(14_000, { rawMaxTokens: 2_500_000, autoCompactThreshold: 2_464_000 })).toEqual({ text: '2.45M left', fill: GREEN })
+  expect(await at(142_000, { autoCompactThreshold: undefined })).toEqual({ text: '58k left', color: 'warning' })
+  expect(await at(14_000, { rawMaxTokens: 2_500_000, autoCompactThreshold: 2_464_000 })).toEqual({ text: '2.45M left', color: 'success' })
 })
 
 test('each running agent has a column, as tall as its window is full', async ($, on) => {
@@ -244,14 +245,14 @@ test('each running agent has a column, as tall as its window is full', async ($,
   const { source, props } = await band($)
   const columns = [...source.matchAll(/<g><title>([^<]*)<\/title><rect [^>]*\/><rect x="([^"]*)" y="([^"]*)" [^>]*height="([^"]*)" fill="([^"]*)"\/><\/g>/gu)]
   expect(columns.map(([, ...parts]) => parts)).toEqual([
-    ['Task c: 250k (125%)', '166', '3.00', '12.00', RED],
-    ['Task b: 130k (65%)', '172', '7.20', '7.80', AMBER],
-    ['Task a: 50k (25%)', '178', '12.00', '3.00', GREEN],
-    ['Task h: 1k (1%)', '184', '14.94', '0.06', GREEN],
-    ['Task i: 600 (0%)', '190', '14.96', '0.04', GREEN],
-    ['Tom &amp; &lt; Jerry &gt;: 5k', '196', '15.00', '0.00', GREEN],
+    ['Task c: 250k (125%)', '100', '3.00', '12.00', RED],
+    ['Task b: 130k (65%)', '106', '7.20', '7.80', AMBER],
+    ['Task a: 50k (25%)', '112', '12.00', '3.00', GREEN],
+    ['Task h: 1k (1%)', '118', '14.94', '0.06', GREEN],
+    ['Task i: 600 (0%)', '124', '14.96', '0.04', GREEN],
+    ['Tom &amp; &lt; Jerry &gt;: 5k', '130', '15.00', '0.00', GREEN],
   ])
-  expect(props?.width).toBe(202)
+  expect(props?.width).toBe(136)
   const lines = (await tooltip($)).split('\n')
   expect(lines.filter(line => /^(?:Task|Tom)/u.test(line))).toEqual(['Task c: 250k (125%)', 'Task b: 130k (65%)', 'Task a: 50k (25%)', 'Task h: 1k (1%)', 'Task i: 600 (0%)', 'Tom & < Jerry >: 5k'])
 })
@@ -262,7 +263,7 @@ test('only the fullest agents have columns, however many there are', async ($, o
 
   const { source, props } = await band($)
   expect([...source.matchAll(/<g><title>Task (\d+)/gu)].map(([, id]) => id)).toEqual(['299', '298', '297', '296', '295', '294', '293', '292', '291', '290'])
-  expect(props?.width).toBe(226)
+  expect(props?.width).toBe(160)
   expect((await tooltip($)).split('\n').filter(line => /agents$/u.test(line))).toEqual(['and 290 more agents'])
 })
 
@@ -298,12 +299,12 @@ test('the gauge follows requests, agents finishing, commands, and measurements',
   expect(await after(1_000, () => $.command.run({ command: 'compact', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } }))).toBe('152k left')
   world.agents = [agent('a', 50_000)]
   await step($, 'a')
-  expect((await band($)).props?.width).toBe(172)
+  expect((await band($)).props?.width).toBe(106)
   world.during = () => {
     world.agents = [agent('a', 50_000, { status: 'completed' })]
   }
   await $.agent.report({ agentId: 'a', subagentType: 'Explore', provider: { plugin: 'engine', tier: 'core' }, status: 'completed', text: '' })
-  expect((await band($)).props?.width).toBe(162)
+  expect((await band($)).props?.width).toBe(96)
   // A request is read as it is about to be sent.
   world.breakdown = breakdown(10_000)
   await step($)
@@ -398,6 +399,21 @@ test('a context window that cannot be read is reported', async ($, on) => {
   world.fails = undefined
   await step($)
   expect((await label($)).text).toBe('153k left')
+})
+
+test('the gauge keeps its width beside the buttons, unless it shows an error', async ($, on) => {
+  const world = host(on)
+  const shrinks = async () => {
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const columns = (await ui.findAll({ type: 'Box' })).filter(({ props }) => props.flexDirection === 'column')
+    await ui.unmount()
+    return columns.map(({ props }) => props.flexShrink)
+  }
+  await start($)
+  expect(await shrinks()).toEqual([0])
+  world.fails = 'no session'
+  await step($)
+  expect(await shrinks()).toEqual([1])
 })
 
 test('the gauge yields to a survey', async ($, on) => {

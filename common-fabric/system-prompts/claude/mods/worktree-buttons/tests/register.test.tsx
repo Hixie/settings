@@ -168,6 +168,8 @@ function host(on: On, world: World) {
     CLAUDE_CODE_HOST_SESSION_ID: 'local_session',
   }
   on('env.get', (_, e) => ({ value: env[e.name] }))
+  // A session that keeps no transcript, and so has had no compactions.
+  on('session.info', () => ({ value: { transcriptPath: '' } }))
   on('fs.exists', (_, e) => ({
     value: e.path === METADATA.replace(HOME, world.home) ? world.metadata !== null : exists(world, e.path),
   }))

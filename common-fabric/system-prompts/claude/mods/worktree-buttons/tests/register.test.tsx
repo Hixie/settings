@@ -326,9 +326,9 @@ test('a branch whose commits conflict with the main branch also offers a rebase,
         'D0: REVIEW', 'REBASE',
         'D1: REVIEW (2 commits)', 'SQUASH', 'REBASE',
         'D2: MERGE REVIEW (PR #12)', 'REBASE',
-        'D3: MERGE REVIEW (PR #13)', 'NEW (2 commits)', 'EACH', 'REBASE',
+        'D3: MERGE REVIEW (PR #13)', 'NEW (2 commits)', 'ALL', 'REBASE',
         'D4: REVIEW (2 commits)', 'SQUASH',
-        'D6: MERGE REVIEW (PR #14)', 'NEW (1 commit)', 'EACH', 'REBASE',
+        'D6: MERGE REVIEW (PR #14)', 'NEW (1 commit)', 'ALL', 'REBASE',
       ],
       // A failure that is not a conflict is reported in place of the buttons.
       texts: [
@@ -345,8 +345,9 @@ test('a branch whose commits conflict with the main branch also offers a rebase,
   await press($, 'D1 SQUASH')
   await press($, 'D3 REBASE')
   expect(w.said).toEqual(['rebase D1', 'squash D1', 'rebase D3'])
-  await press($, 'D3 EACH')
-  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D3; c eee..ggg --separate`)])
+  await press($, 'D3')
+  await press($, 'D3 ALL')
+  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D3; c eee..ggg --separate`), iterm(`cd ${CF}/labs/D3; d`)])
 
   // A pull request that is not ready opens in the browser, with a rebase
   // beside it. With one worktree, the message names none.
@@ -630,8 +631,8 @@ test('a ready pull request offers a review of all its commits together or one at
   for (const surface of SURFACES) {
     expect(await labels($, surface)).toEqual({
       buttons: [
-        'D0: MERGE REVIEW (PR #12)', 'NEW (2 commits)', 'EACH',
-        'D1: MERGE REVIEW (PR #13)', 'NEW (1 commit)', 'EACH',
+        'D0: MERGE REVIEW (PR #12)', 'NEW (2 commits)', 'ALL',
+        'D1: MERGE REVIEW (PR #13)', 'NEW (1 commit)', 'ALL',
         'ℂE3: MERGE REVIEW (PR #34)',
       ],
       texts: [],
@@ -645,18 +646,18 @@ test('a ready pull request offers a review of all its commits together or one at
   await ui.unmount()
   await press($, 'D0')
   await press($, 'D0 NEW (2 commits)')
-  await press($, 'D0 EACH')
+  await press($, 'D0 ALL')
   await press($, 'D1')
   await press($, 'D1 NEW (1 commit)')
-  await press($, 'D1 EACH')
+  await press($, 'D1 ALL')
   await press($, 'ℂE3')
   expect(w.ran).toEqual([
-    iterm(`cd ${CF}/labs/D0; d`),
-    iterm(`cd ${CF}/labs/D0; c bbb..ccc`),
     iterm(`cd ${CF}/labs/D0; c aaa..ccc --separate`),
-    iterm(`cd ${CF}/labs/D1; d`),
-    iterm(`cd ${CF}/labs/D1; c fff..fff`),
+    iterm(`cd ${CF}/labs/D0; c bbb..ccc`),
+    iterm(`cd ${CF}/labs/D0; d`),
     iterm(`cd ${CF}/labs/D1; c eee..fff --separate`),
+    iterm(`cd ${CF}/labs/D1; c fff..fff`),
+    iterm(`cd ${CF}/labs/D1; d`),
     iterm(`cd ${CF}/cfs/E3; c`),
   ])
 })

@@ -224,9 +224,9 @@ async function inspect(
   if (!state.startsWith('✅')) {
     return offer(`OPEN PR #${pr.number}`, { kind: 'run', argv: ['open', `https://github.com/${pr.repo}/pull/${pr.number}`] })
   }
-  // MERGE REVIEW shows the only commit, or the branch's whole diff. NEW shows
-  // the commits after the oldest one together, and EACH shows every commit
-  // one at a time.
+  // MERGE REVIEW shows the only commit, or every commit one at a time. NEW
+  // shows the commits after the oldest one together, and ALL shows the
+  // branch's whole diff.
   const label = `MERGE REVIEW (PR #${pr.number})`
   if (n === 1) {
     return offer(label, inTerminal('c'))
@@ -234,9 +234,9 @@ async function inspect(
   const added = n - 1
   return offer(
     label,
-    inTerminal('d'),
+    inTerminal(`c ${commits[0]}..${commits[added]} --separate`),
     { label: `NEW (${added} ${added === 1 ? 'commit' : 'commits'})`, action: inTerminal(`c ${commits[1]}..${commits[added]}`) },
-    { label: 'EACH', action: inTerminal(`c ${commits[0]}..${commits[added]} --separate`) },
+    { label: 'ALL', action: inTerminal('d') },
   )
 }
 

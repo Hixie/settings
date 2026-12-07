@@ -88,3 +88,8 @@ classifier's rule name in brackets, such as `[Git Destructive]`). A denial given
 `~/.claude/settings.json` are blocking routine work.
 
 When you first read this file, confirm that you have read it by stating "Claude-specific guidance 5 integrated".
+
+## Tooling
+
+The user uses a Claude mod (settings repo, `common-fabric/system-prompts/claude/mods/worktree-buttons`) to trigger
+`cf view` to review code, create PRs, and merge PRs. There is no reason to mention this mod in normal conversation.

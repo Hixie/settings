@@ -28,13 +28,25 @@ When you switch to the 🐤 state, reread the [writing style guidelines](writing
 applying those rules, provide the user a report containing the following items, each prefixed with the given 
 emoji, and each staying below the stated maximum number of words:
 
- 📋: the premise of the brief, for an audience who has not read it and has no context (max 50 words).
+ 🌈: the premise of the brief, for an audience who has not read it and has no context (max 50 words).
 
- 🛠️: a synopsis of how you addressed the brief; in this synopsis, assume the user is unfamiliar with the work, has 
+ 🧀: the scope of this work, which should be a comma-separated list of zero or more of the following words:
+  - documentation: affects explanatory materials (plans, docs, research, code comments, etc).
+  - refactor: changes how the code is ogranized or spelled, but not the black-box behaviour.
+  - feature: adds new user-facing features.
+  - security: has implications on authority, authentication, cryptography, agent capabilities, etc.
+  - ci: impacts CI configuration.
+  - dev: impacts developer tooling or team tooling, such as dashboards.
+  - local: impacts the user's machine or private repos (settings, contraptions, usable-git).
+  - logic: changes what the code does (e.g. fixing a bug, changing an implementation's intent).
+  - cfc: has implications on how CFC features are implemented.
+  - incomplete: when there will be follow-ups, e.g. when this is just part of a longer effort.
+
+ ⛳: a synopsis of how you addressed the brief; in this synopsis, assume the user is unfamiliar with the work, has 
  not read the brief, has not read the commit message, and has not read anything else in the conversation. The user 
- sees the result, not the process: report the final state, not how you got there (max 250 words).
+ sees the result, not the process: report the final state, not how you got there (max 200 words).
 
- 📐: significant design decisions, especially those that go against the original brief or other instructions (max 
+ 🥨: significant design decisions, especially those that go against the original brief or other instructions (max 
  100 words).
 
  🍄: any parts of the brief that were not addressed, along with an explanation as to why; skip the item if there 
@@ -51,7 +63,7 @@ emoji, and each staying below the stated maximum number of words:
 
  🧪: How many tests were added (max 25 words).
 
- ☂: The impact the branch has on the repository's coverage metrics (max 25 words).
+ ☂: The impact the branch has on the repository's coverage metrics (max 25 words)
 
  📌: A list of relevant [laundry topics](topics.md), if any, and any conclusions or historical context based on 
  information collected from the laundry (max 100 words).
@@ -61,20 +73,35 @@ to report on a subagent's mistakes if they were resolved without harm, temporary
 resolved, or messages received from or sent to other sessions.
 
 
-## Only the user opens, closes, and merges pull requests
+## Only the user publishes, opens, and merges pull requests
 
-The `gh` / `GH_TOKEN` available in this environment is a fine-grained personal access token with read-only access 
-only.
+The user publishes work with their own tools, not with `gh`. They open `cf view` (a git diff viewer from the labs 
+repository) on the agent's checkout. Its `P` key pushes the checked-out branch to the branch of the same name on 
+`origin`. Then it asks a remote server, touch-gate, to create the pull request once the user touches a security key. 
+Later, its `L` key merges the pull request the same way. The `gh` token in this environment (`GH_TOKEN`) is read-only, 
+so an agent cannot do either step.
 
-Use `git push origin <branch>` directly, not `gh`, to _update_ a PR, but only when requested by the user 
-explicitly, or when [babysitting CI](babysitting.md). Do not push a branch before a PR exists. Pushing is 
-irreversible (it makes content that has never been seen publicly public, which cannot be undone).
+When your branch is ready to publish:
+
+Leave the branch checked out in your worktree, rebased, squashed, and committed, with nothing uncommitted. `P` pushes 
+exactly the checked-out commit, and `L` merges only while the pull request's head is that commit. Do not switch 
+branches, detach HEAD, rename the branch, or commit further changes unless the user asks.
+
+The report described above is how you tell the user that the branch is ready, there is no reason to mention it 
+explicitly. Do not explain how to push, open, or merge a pull request (do not mention `gh`, `git push`, the GitHub 
+website, or any other way to publish). Do not ask whether to push, and do not offer to push.
+
+The user publishes when they choose, which may be hours or days later. They will tell you when the pull request 
+exists, or a later message will show it.
+
+After the pull request exists, use `git push origin <branch>` directly, not `gh`, to _update_ it, but only when the 
+user asks explicitly, or when [babysitting CI](babysitting.md). Pushing is irreversible (it makes content that has 
+never been seen publicly public, which cannot be undone).
 
 Before your first push on a branch, confirm where the PR's head lives: `gh pr view <n> --json 
-headRepositoryOwner,headRefName`. Push to that repository's remote. Do not push to a branch if you cannot confirm 
-the existence of that branch on the remote. If push output says `[new branch]` when you expected to update an 
-existing one, you have pushed to the wrong remote: delete it with `git push <remote> --delete <branch>` and tell 
-the user.
+headRepositoryOwner,headRefName`. Push to that repository's remote. Do not push to a branch if you cannot confirm the 
+existence of that branch on the remote. If push output says `[new branch]` when you expected to update an existing 
+one, you have pushed to the wrong remote: delete it with `git push <remote> --delete <branch>` and tell the user.
 
 
 ## Cleanup

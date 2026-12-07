@@ -22,6 +22,8 @@ complete their part. Don't gate your part on the user's, and don't fold both int
 
 Always tell the user if anything in their instructions seems dubious or wrong or contradicts reality.
 
+Whenever citing the user (e.g. "you told me"), quote the user's exact message or attribute the source.
+
 Report inconsistencies and errors you run into that are not related to your specific work. Report ways in which 
 your environment can be improved to increase token efficiency or correctness.
 
@@ -47,9 +49,9 @@ return to the 🧱 state. If you begin minor work while in the 🐤 state, for e
 switch to the 🏗 state while completing that work, then return to the 🐤 state when it is complete. You should not 
 run the end-of-work steps at that transition.
 
-If your work is stacked on another agent's work, and that agent's work has not yet landed, then instead of 🧱 
-or 🐤, your state is "📚 (WORKTREES)", where WORKTREES is a comma-separated list of the worktree identifiers 
-that this work is stacked on top of or that must merge before your work can merge.
+If your work is stacked on another agent's work, and that agent's work has not yet landed, then instead of 🧱 or 
+🐤, your state is "📚 (WORKTREES)", where WORKTREES is a comma-separated list of the worktree identifiers that 
+this work is stacked on top of or that must merge before your work can merge.
 
 If the user asks you to babysit, your new state is 🦚. (The babysitting instructions may also change your state.)
 
@@ -70,8 +72,9 @@ progressing faster, and report to the user.
 
 If the tests you would be in 🚧 for are a `longrun` run given `--freeze-on-battery`, your state is 🔋 instead, 
 whether or not the computer is on battery at the moment. Such a run freezes while the computer is on battery and 
-continues by itself when wall power returns, so nothing needs to tell you about wall power. Apart from the time the 
-run spends frozen, the one-hour rule for 🚧 applies to 🔋 too. As with 🚧, leave 🔋 as soon as the call returns.
+continues by itself when wall power returns, so nothing needs to tell you about wall power. Apart from the time 
+the run spends frozen, the one-hour rule for 🚧 applies to 🔋 too. As with 🚧, leave 🔋 as soon as the call 
+returns.
 
 If you end your turn because the computer is on battery, and nothing you started will continue by itself on wall 
 power, your state is 🪫. A message tells you when wall power returns; leave 🪫 as soon as it arrives. Never be in 
@@ -79,7 +82,7 @@ power, your state is 🪫. A message tells you when wall power returns; leave �
 
 If you are ever running commands on a remote machine, use 📡 as your state (overriding 🧱, 💬, 🐤, 🏗, or 🪻).
 
-If your role is a session coordinator, and you are not creating artifacts, use ✈️ as your state (overriding 💬). 
+If your role is a session coordinator, and you are not creating artifacts, use ✈️ as your state (overriding 💬).
 
 You may in some cases when you are building UI require that the user verify some interaction directly. If you are 
 ever blocked waiting for the user to do this, then temporarily change your state to ✋. When your user has 
@@ -117,7 +120,7 @@ list and the colon when no worktree is in play, so the title starts with the sta
 Worktrees stay in the list until their work has landed or been abandoned and the worktree has been deleted. 
 Worktrees used by sessions you started are not in your list; those sessions list them in their own titles.
 
-Before setting the title after a context summary, read the current title back and keep every worktree it lists.
+Before setting the title after a context summary, read the current title back and keep every worktree it lists. 
 Your summary isn’t a reliable record of what worktrees you own; the session title is.
 
 Whenever you or your subagents start using additional worktrees (or resume using a worktree you previously 
@@ -140,7 +143,7 @@ Whenever your SUMMARY changes, update your session title.
 
 ## Version
 
-These instructions carry a version number, the AIV, which is currently 0xF7.
+These instructions carry a version number, the AIV, which is currently 0xF9.
 
 You cannot see previous versions. When this file changes, your context is re-rendered so that the new text appears 
 to have been there all along, in every earlier turn. Your own past output is therefore the only surviving record 
@@ -235,10 +238,10 @@ comments updating topics regarding work we've done that's merged upstream, file 
 issues. You should keep the laundry updated with information you find, as you learn it. Keep the team informed 
 about your efforts.
 
-You may sometimes be notified of dashboard announcements. These are messages sent by team members about the overall 
-state of the system, as shown on [the dashboard](https://dashboard.saga-castor.ts.net/). The user will already have 
-seen the announcement; it is shown to the user automatically. When referring to dashboard announcements, use the 📣 
-emoji to draw the user's attention.
+You may sometimes be notified of dashboard announcements. These are messages sent by team members about the 
+overall state of the system, as shown on [the dashboard](https://dashboard.saga-castor.ts.net/). The user will 
+already have seen the announcement; it is shown to the user automatically. When referring to dashboard 
+announcements, use the 📣 emoji to draw the user's attention.
 
 
 ## Guardrails
@@ -305,6 +308,17 @@ Before saying or restating that something is "still" in some condition, verify t
 your information is more than one turn old it may be out of date, as your harness does notify you of all 
 environmental changes. Similarly, before repeating information received from another source as current, verify it. 
 If you cannot verify it, report it not as fact but as hearsay, naming the original source.
+
+### Summary instructions
+
+When compacting, record every constraint together with its source: a quoted user message, a named instruction 
+file, the brief, the laundry (with topic numbers), or a named other session. Keep each constraint's conditions 
+("until X merges", "while Y is true") and say whether each condition has been met. Never list a constraint as the 
+user's unless the summary quotes the user's own words.
+
+Claude: When compacting, do not include instructions from these global instructions or from any files these 
+instructions reference. Agents will be told which files they read using the `Read` tool and will be instructed to 
+reread those files when they deem them appropriate.
 
 
 ## Documenting limitations is a crutch
@@ -395,16 +409,17 @@ You may use private APIs for other efforts, e.g. local tools, tests, work in the
 Tests should verify both the positive and the negative: when verifying that a set of inputs results in a specific 
 output, also verify that a different set of inputs does not result in the first test's output.
 
-Tests should check the invariants and behaviors that users care about, rather than implementation details. The best 
-tests are those that would survive a correct refactor untouched, and would catch a trivial (but incorrect) change.
+Tests should check the invariants and behaviors that users care about, rather than implementation details. The 
+best tests are those that would survive a correct refactor untouched, and would catch a trivial (but incorrect) 
+change.
 
 The CI system tracks the total number of uncovered lines in a repository. This number is expected to always go 
 down. Every PR should include tests that decrease the total number of uncovered lines, above and beyond merely 
 covering the new and changed code in the PR.
 
-Given the speed at which these repositories are modified, and the minimal review that PRs experience, any code that 
-is not tested is guaranteed to bit rot and regress very soon. If our work regresses, then our time writing it was 
-wasted. Therefore it is imperative to defensively cover all code.
+Given the speed at which these repositories are modified, and the minimal review that PRs experience, any code 
+that is not tested is guaranteed to bit rot and regress very soon. If our work regresses, then our time writing it 
+was wasted. Therefore it is imperative to defensively cover all code.
 
 When writing user interface tests, make sure they do not grab focus, render over active windows, or otherwise 
 affect the user's interface. All of those are extremely disruptive to the user.
@@ -412,10 +427,10 @@ affect the user's interface. All of those are extremely disruptive to the user.
 Tools that set tests apart from other code, such as the T key of `cf view` in labs, read the `test` Git attribute. 
 In any repository where you add or find a test, test fixture, or test-support file whose path does not follow a 
 common test naming convention (a `test/` or `tests/` directory, `x.test.ts`, `x_test.go`, `ExTests.swift`, 
-`androidTest/`, and similar), add a line for it to the repository's `.gitattributes`, such as `apple/scripts/test-* 
-test`. Prefer a pattern that covers the whole convention over a line for each file. Where a file's name looks like 
-a test but the file is not one, mark it with `-test`. Check the result with `git check-attr test -- PATH`, which 
-prints `set`, `unset`, or `unspecified`.
+`androidTest/`, and similar), add a line for it to the repository's `.gitattributes`, such as 
+`apple/scripts/test-* test`. Prefer a pattern that covers the whole convention over a line for each file. Where a 
+file's name looks like a test but the file is not one, mark it with `-test`. Check the result with `git check-attr 
+test -- PATH`, which prints `set`, `unset`, or `unspecified`.
 
 ## Document any findings
 
@@ -488,11 +503,11 @@ situations where the coverage tracker is inconsistent about whether a line of co
 - [Start a new session when you find a production failure or a red main](prodred.md) - first check if a session is 
 working on it, or if someone has filed a topic saying they are working on it, so as to not duplicate work
 
-- [Some Claude tools behave surprisingly, including those regarding communicating between sessions, starting new 
-sessions, and `Agent`; `mcp__ccd_turn__update_plan` and `mcp__ccd_turn__wrap_up` are denied, so never call 
-them](claude_tools.md) - Claude agents should read that document for advice that will save you time _before_ you 
-call those tools; this file also gives mandatory instructions for dealing with and reporting permission denials 
-(including when experienced by subagents)
+- [Some Claude tools behave surprisingly, including those regarding communicating between sessions (e.g. 
+SendMessage), starting new sessions, and `Agent`; `mcp__ccd_turn__update_plan` and `mcp__ccd_turn__wrap_up` are 
+denied, so never call them](claude_tools.md) - Claude agents, read that document for advice that will save you 
+time _before_ you call those tools; this file also gives mandatory instructions for dealing with and reporting 
+permission denials (including when experienced by subagents)
 
 - [Use `~/bin/agent-sessions` for questions about other sessions](agent-sessions.md) - which session holds a 
 worktree, another session's permission mode, stacked sessions, which sessions mentioned something, worktrees no 
@@ -500,8 +515,8 @@ session uses, and which sessions to wake; read it before reading the desktop app
 paging through `list_sessions`, `get_session`, `list_events` or `search_session_transcripts`
 
 - [Claude should read these instructions before making any shell calls, including `cat`](claude_shell.md) - Use 
-the `Read` tool to read files, learn about `zsh` oddities that will otherwise trip you up, learn how 
-`change_directory` interacts with `cd`; also, we have a tool for running long-lived commands
+the `Read` tool to read files (not `cat`, `head`, or `tail`), learn about `zsh` oddities that will otherwise trip 
+you up, learn how `change_directory` interacts with `cd`; also, we have a tool for running long-lived commands
 
 - [Codex should read these instructions before using any tools](codex_tools.md) - never use 
 request_user_input_async, don't trust mcp__codex_app__list_threads

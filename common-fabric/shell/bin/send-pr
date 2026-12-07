@@ -11,9 +11,12 @@
 # the worktrees the session is using, separated by commas, followed by a
 # colon, as in "L8, ℂL8: 🧱 Fix the build" or "labs,ℂL8: 🧱 Fix the build".
 #
-# The candidates are the running Claude sessions whose titles list the
-# identifier, and the most recently used unarchived Codex thread whose title
-# lists it. The message is sent only when there is exactly one candidate.
+# Sessions in introspection mode, whose titles give their state as 💭, are
+# ignored throughout: they make no changes, and one forked from a session
+# keeps that session's worktree identifiers. Of the others, the candidates are
+# the running Claude sessions whose titles list the identifier, and the most
+# recently used unarchived Codex thread whose title lists it. The message is
+# sent only when there is exactly one candidate.
 #
 # The Claude app stops the processes of idle sessions when it needs room
 # under its limit on running sessions and when memory is short, and stops
@@ -102,14 +105,16 @@ case $checkout in
     ;;
 esac
 
-# A jq filter that selects the sessions whose titles list the identifier, and
-# prints each as its key, a tab, and its title. The list is the text before
-# the first colon, split at commas, with the spaces around each identifier
-# removed; an identifier has no spaces in it.
+# A jq filter that selects the sessions whose titles list the identifier and
+# whose state is not 💭, and prints each as its key, a tab, and its title. The
+# list is the text before the first colon, split at commas, with the spaces
+# around each identifier removed; an identifier has no spaces in it. The state
+# begins the text after the first colon.
 select_sessions='
   select((.name // "") | split(":") | length > 1 and
     (.[0] | split(",") | map(gsub("^\\s+|\\s+$"; ""))
-      | all(test("^\\S+$")) and any(. == $id)))
+      | all(test("^\\S+$")) and any(. == $id)) and
+    (.[1] | test("^\\s*💭") | not))
   | "\(.key)\t\(.name | gsub("[\\t\\n]"; " "))"'
 
 # Each running Claude session keeps a record, named after its process ID, that
@@ -154,7 +159,8 @@ if (( ${#candidates} == 0 )); then
     done
     exit 1
   fi
-  print -u2 -- "$program: no session lists $identifier in its title"
+  print -u2 -- "$program: no session lists $identifier in its title" \
+    "(sessions in introspection mode are ignored)"
   exit 1
 fi
 if (( ${#candidates} > 1 )); then

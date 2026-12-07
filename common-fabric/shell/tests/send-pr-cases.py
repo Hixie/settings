@@ -3,8 +3,8 @@
 the worktree identifier of the pull request's checkout.
 
 Run it with no arguments. Each case makes a home directory with checkouts,
-records of running Claude sessions, and records the Claude app keeps of
-stopped sessions, puts a stand-in for pr-worktree there that answers with
+records of running Claude sessions, records the Claude app keeps of
+stopped sessions, and a Codex state database of threads, puts a stand-in for pr-worktree there that answers with
 the case's checkout, and runs send-pr -n, which describes the session it
 finds without sending anything. It reports one line per case. The exit
 status is 0 when every case passed and 1 otherwise.
@@ -12,6 +12,7 @@ status is 0 when every case passed and 1 otherwise.
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -61,14 +62,35 @@ CASES = [
      ["ℂE3: 🧱 Fix it", "ℂE4: 🧱 Other"], "local_0  ℂE3: 🧱 Fix it"),
     ("stopped session under the former mark", "dev/commonfabric/cfs/E3", [],
      ["𝛌E3: 🧱 Fix it"], "no session lists ℂE3 in its title"),
+    ("cfs worktree in two titles, one introspecting",
+     "dev/commonfabric/cfs/E3", ["ℂE3: 💭 Fix it", "C1, ℂE3: 🧱 Fix it again"],
+     [], "Claude session: C1, ℂE3: 🧱 Fix it again"),
+    ("cfs worktree only in an introspecting title", "dev/commonfabric/cfs/E3",
+     ["ℂE3:💭 Fix it"], [], "no session lists ℂE3 in its title"),
+    ("stopped introspecting session", "dev/commonfabric/cfs/E3", [],
+     ["ℂE3: 💭 Fix it"], "no session lists ℂE3 in its title"),
+]
+
+# Each case: a description, the checkout pr-worktree answers with, the titles
+# of unarchived Codex threads, most recently used first, and a phrase
+# send-pr's output is to carry.
+CODEX_CASES = [
+    ("Codex thread", "dev/commonfabric/cfs/E3",
+     ["C1: 🧱 Other", "ℂE3: 🧱 Fix it", "ℂE3: 🧱 Fixed it before"],
+     "Codex session: ℂE3: 🧱 Fix it"),
+    ("Codex thread older than an introspecting one", "dev/commonfabric/cfs/E3",
+     ["ℂE3: 💭 Fix it", "ℂE3: 🧱 Fix it"], "Codex session: ℂE3: 🧱 Fix it"),
+    ("Codex thread only introspecting", "dev/commonfabric/cfs/E3",
+     ["ℂE3: 💭 Fix it"], "no session lists ℂE3 in its title"),
 ]
 
 
-def send_pr(checkout, running, stopped):
+def send_pr(checkout, running, stopped, threads=()):
     """Runs send-pr -n with pr-worktree answering CHECKOUT, a folder under
     the home directory, while Claude sessions with the titles RUNNING run,
-    and the Claude app keeps records of stopped sessions with the titles
-    STOPPED. Returns what send-pr wrote, on both its outputs."""
+    the Claude app keeps records of stopped sessions with the titles
+    STOPPED, and Codex has unarchived threads with the titles THREADS, most
+    recently used first. Returns what send-pr wrote, on both its outputs."""
     with tempfile.TemporaryDirectory() as directory:
         home = os.path.realpath(directory)
         for folder in FOLDERS:
@@ -82,6 +104,15 @@ def send_pr(checkout, running, stopped):
                     % os.path.join(home, checkout))
         os.chmod(stub, 0o755)
         os.makedirs(os.path.join(home, ".codex"))
+        database = sqlite3.connect(os.path.join(home, ".codex",
+                                                "state_1.sqlite"))
+        with database:
+            database.execute("create table threads (id text, name text,"
+                             " archived integer, recency_at_ms integer)")
+            database.executemany("insert into threads values (?, ?, 0, ?)",
+                                 [("t%d" % number, title, -number)
+                                  for number, title in enumerate(threads)])
+        database.close()
         sessions = os.path.join(home, ".claude", "sessions")
         os.makedirs(sessions)
         processes = []
@@ -113,8 +144,12 @@ def send_pr(checkout, running, stopped):
 
 def main():
     failures = 0
-    for description, checkout, running, stopped, phrase in CASES:
-        output = send_pr(checkout, running, stopped)
+    cases = [(description, checkout, (running, stopped), phrase)
+             for description, checkout, running, stopped, phrase in CASES]
+    cases += [(description, checkout, ([], [], threads), phrase)
+              for description, checkout, threads, phrase in CODEX_CASES]
+    for description, checkout, sessions, phrase in cases:
+        output = send_pr(checkout, *sessions)
         passed = phrase in output
         failures += not passed
         print("%s %s" % ("PASS" if passed else "FAIL", description))

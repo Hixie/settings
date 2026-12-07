@@ -56,6 +56,16 @@
         ]
       },
       {
+        "matcher": "mcp__ccd_session_mgmt__send_message|SendMessage",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/ianh/.claude/hooks/message-mode-gate.py",
+            "statusMessage": "Checking that both sessions are in the same permission mode"
+          }
+        ]
+      },
+      {
         "matcher": "mcp__ccd_session_mgmt__set_session_permission_mode",
         "hooks": [
           {
@@ -212,5 +222,37 @@
       "**Key internal services**: Estuary, the team's shared dogfood instance, which teammates use day to day, hosted at https://estuary.saga-castor.ts.net and written to with `deno task cf` commands using the identity key ~/dev/commonfabric/topics.key or ~/.config/commonfabric/identity.key.",
       "**Key internal services**: Rapids, our test instance, hosted at https://rapids.saga-castor.ts.net and written to with `deno task cf` commands using the identity key ~/dev/commonfabric/topics.key or ~/.config/commonfabric/identity.key."
     ]
+  },
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-fable-5-2": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-sonnet-5-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-haiku-5-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-fable-5-1": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-sonnet-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-opus-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-fable-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-opus-4-8": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-opus-4-7": {
+      "autoCompactWindow": 1000000
+    }
   }
 }

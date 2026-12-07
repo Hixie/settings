@@ -44,7 +44,12 @@ See also [the global instructions regarding starting new sessions](starting-new-
 
 Before using "SendMessage" or "mcp__ccd_session_mgmt__send_message", check if your target session is in the same 
 mode as you. If not, lower your mode or the other session's mode so that you are in the same mode before sending 
-the message.
+the message. The desktop app holds a message between sessions in different modes for the user's approval, so the 
+other session's agent never sees it. A result that says delivery is "unconfirmed" usually means the modes differ 
+and the message is waiting for the user: tell the user, rather than sending it again.
+
+A hook, `hooks/message-mode-gate.py`, blocks a send to a session in another mode and says which mode to lower, and 
+to what. Do as it says, then send the message again.
 
 `list_sessions` and `get_session` report `permissionMode` only for this session and sessions it started. For any 
 other session, run `~/bin/agent-sessions show --all --session ID`, where ID is the session's ID or the start of it, 
@@ -52,8 +57,9 @@ with or without `local_`. That prints the mode the desktop app last saved (`defa
 or `bypassPermissions`). Use it rather than inferring the mode from a transcript or reading the app's session 
 files. `~/bin/agent-sessions list --mode MODE` lists the sessions in one mode, and 
 [agent-sessions](agent-sessions.md) answers other questions about sessions. `set_session_permission_mode` can then 
-change any session's mode. Lowering a mode, such as from `bypassPermissions` to `auto`, needs no approval card. 
-Never try to raise a mode, as that will block your progress while waiting for user confirmation.
+change any session's mode. Lowering a mode to `auto`, such as from `bypassPermissions`, needs no approval card. 
+Lowering another session's mode below `auto` may ask the user first. Never try to raise a mode, as that will block 
+your progress while waiting for user confirmation.
 
 Session IDs for `mcp__ccd_session_mgmt__send_message`, `get_session` and the other session tools start with 
 `local_`; a bare UUID fails with "not found".
@@ -81,4 +87,4 @@ classifier's rule name in brackets, such as `[Git Destructive]`). A denial given
 `/subagents/agent-AGENT_ID.jsonl`. Use the log to find out which custom auto-mode rules in 
 `~/.claude/settings.json` are blocking routine work.
 
-When you first read this file, confirm that you have read it by stating "Claude-specific guidance 4 integrated".
+When you first read this file, confirm that you have read it by stating "Claude-specific guidance 5 integrated".

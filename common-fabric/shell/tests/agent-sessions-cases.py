@@ -35,6 +35,7 @@ TESTS = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(os.path.dirname(TESTS), "bin", "agent-sessions")
 REAL_GATE = os.path.join(os.path.dirname(os.path.dirname(TESTS)), "system-prompts", "claude",
                          "hooks", "spawn-task-gate.py")
+MESSAGE_GATE_CASES = os.path.join(os.path.dirname(REAL_GATE), "message-mode-gate-cases.py")
 HOME = tempfile.mkdtemp(prefix="agent-sessions-test-")
 ACCOUNT, ORG = "a23bb978-92b8-47e3-9506-13ebf22aa322", "1fa7757f-90cc-4983-affb-240281cd95d2"
 OTHER_ACCOUNT = "b23bb978-92b8-47e3-9506-13ebf22aa322"
@@ -1461,6 +1462,13 @@ class Graph(unittest.TestCase):
         _, err, code = invoke("graph", "--mermaid", "--json")
         self.assertEqual(code, 2)
         self.assertIn("--mermaid and --json cannot be used together", err)
+
+
+class MessageModeGate(unittest.TestCase):
+    def test_the_hook_that_reads_modes_through_this_tool_passes_its_cases(self):
+        finished = subprocess.run([sys.executable, MESSAGE_GATE_CASES],
+                                  capture_output=True, text=True)
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
 
 
 if __name__ == "__main__":

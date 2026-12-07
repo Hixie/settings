@@ -21,6 +21,14 @@ fi
 # common-fabric test-records reporting key
 export CF_TEST_RECORDS_KEY_FILE="$HOME/.config/common-fabric/test-records-key.json"
 
+# Default LANG to en_US.UTF-8 when the parent process has not set it. The
+# Claude desktop app starts its processes with no locale set.
+# With no locale, Homebrew's git crashes when the forked child of
+# "git maintenance run --auto --detach" reports an error, and the crash
+# leaves objects/maintenance.lock behind, which stops every later automatic
+# maintenance run of that repository.
+export LANG="${LANG:-en_US.UTF-8}"
+
 # Claude seems to set this to "1" in agent shells
 unset PYTHONDONTWRITEBYTECODE
 

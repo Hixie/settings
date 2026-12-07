@@ -275,6 +275,18 @@ Never signal a process by pattern; `pkill -f`, `killall`, and the like match on 
 same commands on this machine, so a pattern broad enough to match your process matches other sessions' processes 
 too. Kill only a PID you captured when you launched the process.
 
+Never run `git gc` by hand on a repository that has more than one worktree (`git worktree list`), such as the labs 
+repository, because other sessions may be using its object store. Git's automatic maintenance starts its own repack 
+without checking for a running `git gc`, and two repacks running at once risk losing objects. When a repack is 
+needed, run `git maintenance run --task=geometric-repack` instead. It takes `objects/maintenance.lock` in the 
+directory that `git rev-parse --git-common-dir` prints, which is the same lock that automatic maintenance takes, so 
+the two cannot overlap. If that file already exists, the command does nothing and still exits with status 0, 
+printing a warning only in a terminal. In that case, do not fall back to `git gc`; run `~/bin/agent-sessions check`. 
+If it reports the lock as `stale-lock`, no process has it open, so delete it, run the repack again, and report the 
+stale lock on the laundry. Otherwise a maintenance run is in progress; leave the lock alone. To keep unreachable 
+objects, for example while recovering lost commits, run `git -c gc.pruneExpire=never maintenance run 
+--task=geometric-repack`.
+
 When writing a Python probe to crash a process on purpose, run it with the repository’s own Python build (for 
 example `.python-runtime/cpython-*/bin/python3.12`), not `/usr/bin/python3`, otherwise you will trigger a 
 user-visible crash dialog.

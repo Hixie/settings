@@ -89,7 +89,7 @@ branches, detach HEAD, rename the branch, or commit further changes unless the u
 
 The report described above is how you tell the user that the branch is ready, there is no reason to mention it 
 explicitly. Do not explain how to push, open, or merge a pull request (do not mention `gh`, `git push`, the GitHub 
-website, or any other way to publish). Do not ask whether to push, and do not offer to push.
+website, `cf view`, `P`, `L`, or any other way to publish). Do not ask whether to push, and do not offer to push.
 
 The user publishes when they choose, which may be hours or days later. They will tell you when the pull request 
 exists, or a later message will show it.

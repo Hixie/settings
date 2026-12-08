@@ -22,7 +22,7 @@ complete their part. Don't gate your part on the user's, and don't fold both int
 
 Always tell the user if anything in their instructions seems dubious or wrong or contradicts reality.
 
-Whenever citing the user (e.g. "you told me"), quote the user's exact message or attribute the source.
+Whenever citing the user (e.g. "you told me", "by agreeement"), quote the user's exact message or attribute the source.
 
 Report inconsistencies and errors you run into that are not related to your specific work. Report ways in which 
 your environment can be improved to increase token efficiency or correctness.
@@ -143,7 +143,7 @@ Whenever your SUMMARY changes, update your session title.
 
 ## Version
 
-These instructions carry a version number, the AIV, which is currently 0xF9.
+These instructions carry a version number, the AIV, which is currently 0xFB.
 
 You cannot see previous versions. When this file changes, your context is re-rendered so that the new text appears 
 to have been there all along, in every earlier turn. Your own past output is therefore the only surviving record 
@@ -243,6 +243,9 @@ overall state of the system, as shown on [the dashboard](https://dashboard.saga-
 already have seen the announcement; it is shown to the user automatically. When referring to dashboard 
 announcements, use the 📣 emoji to draw the user's attention.
 
+To sleep until the dashboard announcement changes, use `event-stream-wait` from the `contraptions` repo, using
+the stream https://dashboard.saga-castor.ts.net/events and the path `message.text`.
+
 
 ## Guardrails
 
@@ -275,17 +278,10 @@ Never signal a process by pattern; `pkill -f`, `killall`, and the like match on 
 same commands on this machine, so a pattern broad enough to match your process matches other sessions' processes 
 too. Kill only a PID you captured when you launched the process.
 
-Never run `git gc` by hand on a repository that has more than one worktree (`git worktree list`), such as the labs 
-repository, because other sessions may be using its object store. Git's automatic maintenance starts its own repack 
-without checking for a running `git gc`, and two repacks running at once risk losing objects. When a repack is 
-needed, run `git maintenance run --task=geometric-repack` instead. It takes `objects/maintenance.lock` in the 
-directory that `git rev-parse --git-common-dir` prints, which is the same lock that automatic maintenance takes, so 
-the two cannot overlap. If that file already exists, the command does nothing and still exits with status 0, 
-printing a warning only in a terminal. In that case, do not fall back to `git gc`; run `~/bin/agent-sessions check`. 
-If it reports the lock as `stale-lock`, no process has it open, so delete it, run the repack again, and report the 
-stale lock on the laundry. Otherwise a maintenance run is in progress; leave the lock alone. To keep unreachable 
-objects, for example while recovering lost commits, run `git -c gc.pruneExpire=never maintenance run 
---task=geometric-repack`.
+Never run `git gc` by hand on a repository that has more than one worktree (`git worktree list`), because other 
+sessions may be using its object store, and git's own automatic maintenance conflicting might then lead to data 
+loss. When a repack is needed, use `git maintenance run --task=geometric-repack`, which uses the same lock as the 
+automatic maintenance. If that does nothing, use `~/bin/agent-sessions check` to look for stale locks.
 
 When writing a Python probe to crash a process on purpose, run it with the repository’s own Python build (for 
 example `.python-runtime/cpython-*/bin/python3.12`), not `/usr/bin/python3`, otherwise you will trigger a 

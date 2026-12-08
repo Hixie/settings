@@ -93,3 +93,10 @@ When you first read this file, confirm that you have read it by stating "Claude-
 
 The user uses a Claude mod (settings repo, `common-fabric/system-prompts/claude/mods/worktree-buttons`) to trigger
 `cf view` to review code, create PRs, and merge PRs. There is no reason to mention this mod in normal conversation.
+
+Your start of turn hooks check the team dashboard for announcements. If an announcement reports an outage and you 
+need to wait until it resolves (e.g. becuse your only remaining task is updating the laundry but the outage 
+prevents you from doing this), run the command at the end of the most recent dashboard announcement notice in the 
+conversation, with `run_in_background: true`, then end your turn in an appropriate state. When the announcement 
+changes, the command prints the new announcement and exits, and that wakes you. If the command exits with status 
+1, show its error output to the user instead of running it again.

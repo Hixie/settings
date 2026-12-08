@@ -21,14 +21,22 @@ earlier announcements, so the hook treats the session as having seen
 nothing: it tells the session the current announcement again, and tells
 it nothing when there is none. Tool calls made by subagents are skipped,
 so the announcement reaches the main conversation.
+
+Each notice ends with a command that waits until the announcement differs
+from the file's exact contents, then prints the new announcement and
+exits.
 """
 
 import fcntl
 import json
 import os
+import shlex
 import sys
 
 MESSAGE = os.path.expanduser("~/.cache/dashboard-message.txt")
+WAIT = os.path.expanduser(
+    "~/dev/contraptions/event-stream-wait/event-stream-wait.py")
+STREAM = "https://dashboard.saga-castor.ts.net/events"
 
 
 def main():
@@ -38,9 +46,10 @@ def main():
     try:
         with open(MESSAGE, encoding="utf-8") as f:
             fcntl.flock(f, fcntl.LOCK_SH)
-            current = f.read().strip()
+            exact = f.read()
     except FileNotFoundError:
-        current = ""
+        exact = ""
+    current = exact.strip()
     session_dir = os.path.splitext(payload["transcript_path"])[0]
     os.makedirs(session_dir, exist_ok=True)
     fd = os.open(os.path.join(session_dir, "dashboard-announcement"),
@@ -60,6 +69,8 @@ def main():
         context = "New dashboard announcement: " + current
     else:
         context = "(The dashboard announcement has been cleared.)"
+    context += ("\nTo wait until it changes: "
+                + shlex.join([WAIT, STREAM, "message.text", exact]))
     json.dump({"hookSpecificOutput": {
         "hookEventName": payload["hook_event_name"],
         "additionalContext": context,

@@ -18,11 +18,13 @@ import argparse
 import atexit
 import contextlib
 import datetime
+import glob
 import importlib.machinery
 import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -965,14 +967,14 @@ class Check(unittest.TestCase):
         os.environ["PATH"] = os.path.dirname(fake) + os.pathsep + os.environ["PATH"]
 
         def outcome(script):
-            """What stale_locks gives for a fresh lock while lsof runs
+            """What repository_problems gives for a fresh lock while lsof runs
             `script`, whose fourth argument is the lock's path."""
             open(lock, "w").close()
             with open(fake, "w") as handle:
                 handle.write("#!/bin/sh\n%s\n" % script)
             os.chmod(fake, 0o755)
             return [text if kind == "unchecked-lock" else kind
-                    for kind, text in agent_sessions.stale_locks(top)]
+                    for kind, text in agent_sessions.repository_problems(top)]
         self.assertEqual(outcome("exit 1"), ["stale-lock"])
         self.assertEqual(outcome("echo $$"), [])
         self.assertEqual(outcome('rm "$4"; exit 1'), [])
@@ -984,6 +986,138 @@ class Check(unittest.TestCase):
         self.assertEqual(outcome("exit 2"), [
             "%s exists, but lsof cannot tell whether a process has it open (exit status 2): "
             "no message" % lock])
+
+    def test_partial_clones(self):
+        top = os.path.join(HOME, "dev", "partial-cases")
+        self.addCleanup(shutil.rmtree, top)
+        upstream = os.path.join(top, "upstream")
+        git("init", "-q", "-b", "main", upstream)
+        git("-C", upstream, "config", "uploadpack.allowFilter", "true")
+
+        def commit(name):
+            with open(os.path.join(upstream, name), "w") as handle:
+                handle.write(name)
+            git("-C", upstream, "add", name)
+            git("-C", upstream, "commit", "-q", "-m", name)
+
+        def clone(name):
+            path = os.path.join(top, name)
+            git("clone", "-q", "--no-local", "file://" + upstream, path)
+            return path
+
+        def missing(path):
+            listing = subprocess.run(["git", "-C", path, "rev-list", "--objects", "--all",
+                                      "--reflog", "--missing=print"],
+                                     capture_output=True, text=True, check=True).stdout
+            return [row for row in listing.splitlines() if row.startswith("?")]
+
+        def reported():
+            """The repositories that check reports, each with its problem's
+            kind and description."""
+            return {path: (row["problem"], row["text"]) for row in run("check")[0]
+                    for path in (complete, partial, leftover, broken)
+                    if row["text"].startswith(path + " ")
+                    or row["text"].startswith("git cannot read the config of %s " % path)}
+
+        commit("first")
+        complete, partial, leftover, broken = (clone(name) for name in
+                                               ("complete", "partial", "leftover", "broken"))
+        commit("second")
+        git("-C", complete, "fetch", "-q", "origin")
+        git("-C", partial, "fetch", "-q", "--filter=blob:none", "origin")
+        git("-C", leftover, "repack", "-q", "-a", "-d")
+        [index] = glob.glob(os.path.join(leftover, ".git", "objects", "pack", "*.idx"))
+        open(index.removesuffix(".idx") + ".promisor", "w").close()
+        with open(os.path.join(broken, ".git", "config"), "a") as handle:
+            handle.write("[broken\n")
+        self.assertEqual(missing(partial), ["?" + subprocess.run(
+            ["git", "-C", upstream, "rev-parse", "HEAD:second"],
+            capture_output=True, text=True, check=True).stdout.strip()])
+
+        fetch = ("`git rev-list --objects --all --reflog --missing=print | sed -n 's/^?//p' | "
+                 "xargs -r git fetch %s`, repeated until `git rev-list --objects --all --reflog "
+                 "--missing=print | grep '^?'` prints nothing")
+        found = reported()
+        self.assertEqual(set(found), {partial, leftover, broken})
+        self.assertEqual(found[partial], ("partial-clone",
+            "%s is marked as a partial clone, so it can lack objects that other sessions sharing "
+            "it need: remote.origin.promisor is set to true in .git/config; "
+            "remote.origin.partialclonefilter is set to blob:none in .git/config; 2 packs in "
+            ".git/objects/pack have a .promisor file. To make it complete, run these commands in "
+            "it, in order: %s; `git config --file .git/config --unset-all remote.origin.promisor`; "
+            "`git config --file .git/config --unset-all remote.origin.partialclonefilter`; %s; "
+            "`rm -f .git/objects/pack/*.promisor`; `git maintenance run --task=geometric-repack`."
+            % (partial, fetch % "origin", fetch % "origin")))
+        self.assertEqual(found[leftover], ("partial-clone",
+            "%s is marked as a partial clone, so it can lack objects that other sessions sharing "
+            "it need: 1 pack in .git/objects/pack has a .promisor file. To make it complete, run "
+            "these commands in it, in order: %s, where REMOTE is the remote the objects came "
+            "from; `rm -f .git/objects/pack/*.promisor`; "
+            "`git maintenance run --task=geometric-repack`." % (leftover, fetch % "REMOTE")))
+        kind, text = found[broken]
+        self.assertEqual(kind, "unchecked-config")
+        self.assertIn("(exit status 128): ", text)
+
+        def repair(path, remote="origin"):
+            """Runs the first command of each step of the report once, and
+            then the repository is complete."""
+            report = reported()[path][1].replace("REMOTE", remote)
+            for step in report.partition("in order: ")[2].split("; "):
+                subprocess.run(re.search("`([^`]+)`", step)[1], shell=True, cwd=path,
+                               check=True, capture_output=True)
+            self.assertEqual(missing(path), [])
+            self.assertEqual(subprocess.run(["git", "-C", path, "fsck", "--connectivity-only"],
+                                            capture_output=True).returncode, 0)
+            self.assertNotIn(path, reported())
+        repair(partial)
+        # With nothing missing, nothing is fetched, so the remote-tracking
+        # branch stays where it was.
+        tracking = subprocess.run(["git", "-C", leftover, "rev-parse", "origin/main"],
+                                  capture_output=True, text=True, check=True).stdout
+        repair(leftover)
+        self.assertEqual(subprocess.run(["git", "-C", leftover, "rev-parse", "origin/main"],
+                                        capture_output=True, text=True, check=True).stdout,
+                         tracking)
+        # Settings and missing objects without .promisor files: the first
+        # fetch, made while the filter is still set, writes a pack with a
+        # .promisor file, which the report's commands then remove.
+        commit("third")
+        git("-C", leftover, "fetch", "-q", "--filter=blob:none", "origin")
+        for marker in glob.glob(os.path.join(leftover, ".git", "objects", "pack", "*.promisor")):
+            os.remove(marker)
+        self.assertTrue(missing(leftover))
+        repair(leftover)
+        self.assertEqual(set(reported()), {broken})
+
+        # A promisor setting that is false does not make a partial clone.
+        git("-C", complete, "config", "remote.off.promisor", "false")
+        with open(os.path.join(complete, ".git", "config"), "a") as handle:
+            handle.write('[remote "empty"]\n\tpromisor =\n')
+        self.assertNotIn(complete, reported())
+
+        # extensions.partialclone names a remote by its value, and a
+        # promisor setting with no value is true. With more than one remote
+        # named, the report leaves the choice to the reader. A key set twice
+        # is unset once, and settings from the environment are not the
+        # repository's.
+        git("-C", complete, "config", "extensions.partialclone", "origin")
+        git("-C", complete, "config", "remote.other.promisor", "true")
+        git("-C", complete, "config", "--add", "remote.other.promisor", "true")
+        with open(os.path.join(complete, ".git", "config"), "a") as handle:
+            handle.write('[remote "bare"]\n\tpromisor\n')
+        self.addCleanup(os.environ.pop, "GIT_CONFIG_PARAMETERS")
+        os.environ["GIT_CONFIG_PARAMETERS"] = "'remote.environment.promisor'='true'"
+        self.assertEqual(reported()[complete], ("partial-clone",
+            "%s is marked as a partial clone, so it can lack objects that other sessions sharing "
+            "it need: extensions.partialclone is set to origin in .git/config; "
+            "remote.other.promisor is set to true in .git/config; remote.other.promisor is set to "
+            "true in .git/config; remote.bare.promisor is set in .git/config. To make it "
+            "complete, run these commands in it, in order: %s, where REMOTE is bare or origin or "
+            "other; `git config --file .git/config --unset-all extensions.partialclone`; "
+            "`git config --file .git/config --unset-all remote.other.promisor`; "
+            "`git config --file .git/config --unset-all remote.bare.promisor`; %s; "
+            "`rm -f .git/objects/pack/*.promisor`; `git maintenance run --task=geometric-repack`."
+            % (complete, fetch % "REMOTE", fetch % "REMOTE")))
 
     def test_duration(self):
         self.assertEqual([agent_sessions.duration(seconds)

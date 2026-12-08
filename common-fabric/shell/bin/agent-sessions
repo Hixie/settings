@@ -5,7 +5,8 @@ Reads the files the Claude desktop app, Claude Code, and Codex keep on disk,
 and decides which session holds which worktree with the code of the hook that
 guards session spawning, ~/.claude/hooks/spawn-task-gate.py, so that this
 tool and that hook give the same answer. Its check command also reports
-stale git maintenance locks in the repositories under ~/dev. Run it with
+stale git maintenance locks and partial clones in the repositories under
+~/dev. Run it with
 --help for the commands, and see ~/.claude/agent-sessions.md for what they
 do. It changes nothing but its own cache.
 """
@@ -18,6 +19,7 @@ import io
 import json
 import os
 import re
+import shlex
 import sqlite3
 import string
 import subprocess
@@ -516,41 +518,111 @@ def duration(seconds):
             return "%d %s%s" % (count, unit, "" if count == 1 else "s")
 
 
-def stale_locks(top):
-    """Each maintenance lock that no process has open in the repositories
-    under `top`, not looking inside working trees, as (kind of problem,
-    description). A running `git maintenance` keeps its lock open, and while
-    the lock exists every later automatic maintenance run does nothing. A
-    lock that is removed or replaced while it is being checked is not
-    reported. A lock about which lsof reports an error is reported as
-    unchecked."""
+def repository_problems(top):
+    """What is wrong with each repository under `top` that has a .git
+    directory, not looking inside working trees, as (kind of problem,
+    description)."""
+    for directory, subdirectories, _ in os.walk(top):
+        subdirectories.sort()
+        if os.path.lexists(os.path.join(directory, ".git")):
+            subdirectories.clear()
+            if os.path.isdir(os.path.join(directory, ".git")):
+                yield from stale_lock(directory)
+                yield from partial_clone(directory)
+
+
+def stale_lock(directory):
+    """The repository's maintenance lock, if no process has it open. A
+    running `git maintenance` keeps its lock open, and while the lock exists
+    every later automatic maintenance run does nothing. A lock that is
+    removed or replaced while it is being checked is not reported. A lock
+    about which lsof reports an error is reported as unchecked."""
     def identity(path):
         try:
             facts = os.stat(path)
-        except (FileNotFoundError, NotADirectoryError):
+        except FileNotFoundError:
             return None
         return facts.st_ino, facts.st_mtime
 
-    for directory, subdirectories, _ in os.walk(top):
-        subdirectories.sort()
-        if not os.path.lexists(os.path.join(directory, ".git")):
-            continue
-        subdirectories.clear()
-        lock = os.path.join(directory, ".git", "objects", "maintenance.lock")
-        first = identity(lock)
-        if not first:
-            continue
-        holders = subprocess.run(["lsof", "-w", "-t", "--", lock], capture_output=True, text=True)
-        if identity(lock) != first:
-            continue
-        if holders.stderr or holders.returncode not in (0, 1):
-            yield ("unchecked-lock", "%s exists, but lsof cannot tell whether a process has it "
-                   "open (exit status %d): %s" % (lock, holders.returncode,
-                                                  holders.stderr.strip() or "no message"))
-        elif not holders.stdout:
-            age = datetime.datetime.now().timestamp() - first[1]
-            yield ("stale-lock", "%s is %s old and no process has it open, so git's automatic "
-                   "maintenance does nothing in that repository" % (lock, duration(age)))
+    lock = os.path.join(directory, ".git", "objects", "maintenance.lock")
+    first = identity(lock)
+    if not first:
+        return
+    holders = subprocess.run(["lsof", "-w", "-t", "--", lock], capture_output=True, text=True)
+    if identity(lock) != first:
+        return
+    if holders.stderr or holders.returncode not in (0, 1):
+        yield ("unchecked-lock", "%s exists, but lsof cannot tell whether a process has it "
+               "open (exit status %d): %s" % (lock, holders.returncode,
+                                              holders.stderr.strip() or "no message"))
+    elif not holders.stdout:
+        age = datetime.datetime.now().timestamp() - first[1]
+        yield ("stale-lock", "%s is %s old and no process has it open, so git's automatic "
+               "maintenance does nothing in that repository" % (lock, duration(age)))
+
+
+# The settings with which git marks a repository as a partial clone.
+PARTIAL_CLONE_SETTINGS = r"^(remote\..+\.(promisor|partialclonefilter)|extensions\.partialclone)$"
+
+
+def partial_clone(directory):
+    """The settings and packs that mark the repository as a partial clone,
+    if any, with the commands that turn it back into a complete one. A
+    filtered fetch sets them. Settings that come from the environment rather
+    than from a file are not the repository's, and are left out, as is a
+    remote's promisor setting that is false. While the settings remain,
+    fetches from a remote with a filter leave objects out and `git fsck`
+    does not report the missing objects. While a pack has a .promisor file,
+    git never removes the objects in it. The commands fetch the missing
+    objects while git can still fetch them on demand for other sessions,
+    unset the settings, and fetch again what other sessions' filtered
+    fetches left out in the meantime. Config that git cannot read is
+    reported as unchecked."""
+    found = subprocess.run(["git", "-C", directory, "config", "-z", "--show-origin",
+                            "--get-regexp", PARTIAL_CLONE_SETTINGS], capture_output=True, text=True)
+    if found.returncode not in (0, 1):
+        yield ("unchecked-config", "git cannot read the config of %s (exit status %d): %s" % (
+            directory, found.returncode, found.stderr.strip() or "no message"))
+        return
+    def marks(key, separator, value):
+        """Whether a setting marks the repository: every one does but a
+        remote's promisor setting that is false. A key with no value is
+        true, and an empty value is false."""
+        return not key.endswith(".promisor") or (
+            (not separator or value) and value.lower() not in ("false", "no", "off", "0"))
+
+    fields = found.stdout.split("\0")[:-1]
+    settings = [(origin.removeprefix("file:"), key, value) for origin, (key, separator, value) in
+                zip(fields[::2], (entry.partition("\n") for entry in fields[1::2]))
+                if origin.startswith("file:") and marks(key, separator, value)]
+    pack = os.path.join(directory, ".git", "objects", "pack")
+    promisors = glob.glob(os.path.join(glob.escape(pack), "*.promisor"))
+    if not settings and not promisors:
+        return
+    remotes = sorted({value if key == "extensions.partialclone"
+                      else key.removeprefix("remote.").rpartition(".")[0]
+                      for _, key, value in settings})
+    if len(remotes) == 1:
+        remote, where = shlex.quote(remotes[0]), ""
+    else:
+        remote = "REMOTE"
+        where = ", where REMOTE is " + (" or ".join(remotes) or "the remote the objects came from")
+    facts = ["%s is set%s in %s" % (key, value and " to " + value, origin)
+             for origin, key, value in settings]
+    if promisors:
+        facts.append("%d pack%s in .git/objects/pack %s a .promisor file" % (
+            len(promisors), "" if len(promisors) == 1 else "s",
+            "has" if len(promisors) == 1 else "have"))
+    fetch = ("`git rev-list --objects --all --reflog --missing=print | sed -n 's/^?//p' | "
+             "xargs -r git fetch %s`, repeated until `git rev-list --objects --all --reflog "
+             "--missing=print | grep '^?'` prints nothing" % remote)
+    unsets = dict.fromkeys("`git config --file %s --unset-all %s`" % (
+        shlex.quote(origin), shlex.quote(key)) for origin, key, _ in settings)
+    steps = [fetch + where, *unsets, *([fetch] if unsets else []),
+             "`rm -f .git/objects/pack/*.promisor`", "`git maintenance run --task=geometric-repack`"]
+    yield ("partial-clone", "%s is marked as a partial clone, so it can lack objects that "
+           "other sessions sharing it need: %s. To make it complete, run these commands in it, "
+           "in order: %s." % (directory, "; ".join(facts), "; ".join(steps)))
 
 
 def resolve_worktree(query):
@@ -699,7 +771,7 @@ def command_worktrees(args, sessions):
 
 
 def command_check(args, sessions):
-    found = [*problems(sessions), *stale_locks(gate.DEV)]
+    found = [*problems(sessions), *repository_problems(gate.DEV)]
     emit(args, [{"problem": kind, "text": text} for kind, text in found],
          ["%s: %s" % problem for problem in found] or ["no problems found"])
     if found:

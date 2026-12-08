@@ -5,7 +5,8 @@ programs keep on disk, in one command, without the desktop app's session-managem
 session holds a worktree, what state a session is in, which sessions are stacked on which, what permission mode
 another session is in, where a session's transcript is, which sessions mentioned something, which worktrees no
 session uses, and which sessions to wake up. Its `check` command also finds git repositories whose automatic
-maintenance has stopped because of a stale lock. It changes nothing but its own cache.
+maintenance has stopped because of a stale lock, and repositories that a filtered fetch turned into partial clones.
+It changes nothing but its own cache.
 
 ```sh
 agent-sessions                         # one line per current session
@@ -15,7 +16,7 @@ agent-sessions show --worktree VB      # the sessions that claim labs VB
 agent-sessions show --session 8eb1a0c3 # a session, by its ID or the start of it
 agent-sessions search 'prune.*cache'   # the sessions whose messages mention it
 agent-sessions worktrees               # each claimed worktree and its holders
-agent-sessions check                   # conflicting claims, stale git locks
+agent-sessions check                   # conflicting claims, stale git locks, partial clones
 agent-sessions free labs               # labs worktrees that no session uses
 agent-sessions wake                    # sessions to wake up or tell to reorient
 agent-sessions graph --mermaid         # which sessions are stacked on which
@@ -98,6 +99,27 @@ exits with status 1 when there is anything:
   `check` looks at it is not reported.
 - `unchecked-lock`: a repository's maintenance lock exists, but `lsof` reported an error, so `check` cannot tell
   whether it is stale. The line gives the lock's path and the error.
+- `partial-clone`: a repository is marked as a partial clone, one that may lack objects and expects to fetch them
+  later from a remote. A fetch with `--filter`, such as `git fetch --filter=blob:none upstream`, marks it so: it sets
+  `remote.<name>.promisor` and `remote.<name>.partialclonefilter` in the repository's config, and writes a
+  `.promisor` file beside each pack it fetches. `check` also reports `extensions.partialclone`, an older form of the
+  same setting. A remote's `promisor` setting that is false (including one with an empty value), and settings that
+  come from the environment rather than a config file, are not reported. While the settings remain, every fetch from
+  that remote into the repository, including those of the other sessions that share it, leaves out what the filter
+  excludes, and `git fsck` does not report the missing objects. While a pack has a `.promisor` file, git never
+  removes the objects in it, even with `git gc --prune=now`. The line lists each setting, with the config file that
+  holds it, and how many packs have a `.promisor` file. It then lists the commands that make the repository complete
+  again: fetch the missing objects by their IDs while git can still fetch objects on demand for other sessions,
+  repeating until `git rev-list --objects --all --reflog --missing=print` finds none; unset each setting; fetch again
+  what other sessions' filtered fetches left out in the meantime; then delete the `.promisor` files and repack.
+  Between unsetting the settings and the end of that second fetch, other sessions that read a missing object get an
+  error such as `unable to read`. When nothing is missing, the fetch commands fetch nothing. If a fetch fails with
+  `not our ref`, the remote no longer has an object that a branch or reflog entry still refers to; stop there, since
+  the repository still works while the settings remain. When the settings name no single remote to fetch from, the
+  commands say `REMOTE` and the line says which remotes it could be. `check` looks at the same repositories as for
+  `stale-lock`.
+- `unchecked-config`: git cannot read a repository's config, so `check` cannot tell whether it is a partial clone.
+  The line gives the repository and git's error.
 
 A repository's main worktree is reported only as `missing` or `main-base`, since any number of sessions can read it at
 once.

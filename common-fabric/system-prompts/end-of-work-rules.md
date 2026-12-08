@@ -38,7 +38,8 @@ emoji, and each staying below the stated maximum number of words:
   - ci: impacts CI configuration.
   - dev: impacts developer tooling or team tooling, such as dashboards.
   - local: impacts the user's machine or private repos (settings, contraptions, usable-git).
-  - logic: changes what the code does (e.g. fixing a bug, changing an implementation's intent).
+  - tests: any code changes exclusively affect tests, not production code
+  - logic: changes what the production code does (e.g. fixing a bug, changing an implementation's intent).
   - cfc: has implications on how CFC features are implemented.
   - incomplete: when there will be follow-ups, e.g. when this is just part of a longer effort.
 

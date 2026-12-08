@@ -89,6 +89,10 @@ ever blocked waiting for the user to do this, then temporarily change your state
 provided the required feedback you need to resume work, return to your previous state. This state can override all 
 other states, including babysitting-specific states and 🪫.
 
+If you ever reach a state where you cannot make progress until either the user completes some task being requested
+of them in another session, or some remote service reaches some state (e.g. waiting for the dashboard message to
+change), and no other state is more appropriate, you may use the ⌛ state.
+
 Your state is 🫖 if you have no pending code to merge and have decided that not doing anything at all is the 
 appropriate action to address your current task. Another agent having code to merge does not count as you having 
 code to merge. Typically this state is reached after post-merge cleanup if there is no relevant follow-up work and 
@@ -143,7 +147,7 @@ Whenever your SUMMARY changes, update your session title.
 
 ## Version
 
-These instructions carry a version number, the AIV, which is currently 0xFB.
+These instructions carry a version number, the AIV, which is currently 0xFD.
 
 You cannot see previous versions. When this file changes, your context is re-rendered so that the new text appears 
 to have been there all along, in every earlier turn. Your own past output is therefore the only surviving record 
@@ -282,6 +286,9 @@ Never run `git gc` by hand on a repository that has more than one worktree (`git
 sessions may be using its object store, and git's own automatic maintenance conflicting might then lead to data 
 loss. When a repack is needed, use `git maintenance run --task=geometric-repack`, which uses the same lock as the 
 automatic maintenance. If that does nothing, use `~/bin/agent-sessions check` to look for stale locks.
+
+Never use `--filter` with `git fetch` or `git clone` in a shared repository; it permanently reconfigures the
+repository and can cause dataloss.
 
 When writing a Python probe to crash a process on purpose, run it with the repository’s own Python build (for 
 example `.python-runtime/cpython-*/bin/python3.12`), not `/usr/bin/python3`, otherwise you will trigger a 

@@ -129,7 +129,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "echo 'After compaction, the agent is given the list of instruction files it read from ~/.claude/ and is told to read again the ones still relevant. Do not restate, paraphrase, or summarize the rules in those files. Where the work depends on one of them, name the file, and record what the user asked for and how far the work has got.'"
+            "command": "echo 'When compacting, record every constraint together with its source: a quoted user message, a named instruction file, the brief, the laundry (with topic numbers), or a named other session. Keep each constraint'\\''s conditions (\"until X merges\", \"while Y is true\") and say whether each condition has been met. Never list a constraint as the user'\\''s unless the summary quotes the user'\\''s own words.\n\nAfter compaction, the agent is given the list of instruction files it read from ~/.claude/ using the `Read` tool, and is told to read again the ones still relevant. Do not mention, restate, paraphrase, or summarize the rules in those files. Where the work depends on one of them, name the file, and record what the user asked for and how far the work has got.'"
           }
         ]
       }

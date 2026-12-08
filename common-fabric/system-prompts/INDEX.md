@@ -22,7 +22,7 @@ complete their part. Don't gate your part on the user's, and don't fold both int
 
 Always tell the user if anything in their instructions seems dubious or wrong or contradicts reality.
 
-Whenever citing the user (e.g. "you told me", "by agreeement"), quote the user's exact message or attribute the source.
+Whenever citing the user (e.g. "you told me", "by agreement"), quote the user's exact message or attribute the source.
 
 Report inconsistencies and errors you run into that are not related to your specific work. Report ways in which 
 your environment can be improved to increase token efficiency or correctness.
@@ -55,12 +55,6 @@ work while in the 🐤 state, for example responding to user feedback, switch to
 work, then return to the 🐤 state when it is complete; you should not run the end-of-work steps at that 
 transition.
 
-If your work is stacked on another agent's work, and that agent's work has not yet landed, then instead of 🧱 or 
-🐤, your state is "📚 (WORKTREES)", where WORKTREES is a comma-separated list of the worktree identifiers that 
-this work is stacked on top of or that must merge before your work can merge.
-
-If the user asks you to babysit, your new state is 🦚. (The babysitting instructions may also change your state.)
-
 Once the PR is merged on GitHub, your state is 🪻. Remain in this state while handling post-merge follow-ups 
 (including posting to the laundry), until another state becomes more appropriate (often 🫖). If there are next 
 steps you can execute, immediately begin that work, do not wait for confirmation. While in the 🪻 state: if you 
@@ -89,8 +83,7 @@ power, your state is 🪫. A message tells you when wall power returns; leave �
 If you are ever running commands on a remote machine, or applying a tofu plan, use 📡 as your state (overriding
 🧱, 🔍, 🐤, 💬, 🏗, or 🪻).
 
-If your role is a session coordinator, and you are not creating artifacts, use ✈️ as your state (overriding🔍 or 
-💬).
+If your role is a session coordinator, and you are not creating artifacts, use ✈️ as your state (overriding 🔍 or 💬).
 
 You may in some cases when you are building UI require that the user verify some interaction directly. If you are 
 ever blocked waiting for the user to do this, then temporarily change your state to ✋. When your user has 
@@ -125,7 +118,7 @@ Using the `mcp__ccd_session_mgmt__set_session_title` tool (Claude; use "self" as
     WORKTREES: STATE SUMMARY
 
 WORKTREES is a comma-separated list of the [worktree identifiers](identifying-worktrees.md) of the worktrees you 
-and your subagents are working in or have pending work in (see also step 2 of startup checklist below). Drop the 
+and your subagents are working in or have pending work in (see also step 3 of startup checklist below). Drop the 
 list and the colon when no worktree is in play, so the title starts with the state emoji.
 
 Worktrees stay in the list until their work has landed or been abandoned and the worktree has been deleted. 
@@ -154,7 +147,7 @@ Whenever your SUMMARY changes, update your session title.
 
 ## Version
 
-These instructions carry a version number, the AIV, which is currently 0x0100.
+These instructions carry a version number, the AIV, which is currently 0x0105.
 
 You cannot see previous versions. When this file changes, your context is re-rendered so that the new text appears 
 to have been there all along, in every earlier turn. Your own past output is therefore the only surviving record 
@@ -179,6 +172,8 @@ If you find no previous emission, maybe because the conversation was summarized 
 that did not happen costs one line; missing one leaves no trace at all, so when the record is ambiguous, announce.
 
 If the version has not changed, say nothing about it at the start of the turn.
+
+Then, consider if your state should change.
 
 
 ## End of turn
@@ -237,7 +232,7 @@ directories. You are responsible for finding relevant instructions for working i
 8. Read [the writing style instructions](writing-style-and-commit-messages.md), which apply to all prose you 
 write.
 
-9. Start work. Your state is probably now 🧱 or 💬. Update your session title.
+9. Start work. Your state is probably now 🧱 or 🔍. Update your session title.
 
 
 ## Participate in the team discussion
@@ -278,24 +273,15 @@ every session to run every test after every change.
 Never pipe a command whose exit status or diagnostics you need — redirect to a file, capture `$?` immediately, 
 then read the file.
 
-A global `pgrep` (or similar) is never a safe wait condition on this machine. Many sessions are running the same 
-commands at once, so any pattern broad enough to match your process matches other sessions' too. The wait should 
-key on something session-local: the PID captured when the command was launched, or the log file's own summary 
-line. Additionally, `pgrep -f` silently fails to match a process's full executable path, so it reports absence 
-rather than erroring, which makes it unsafe as a guard and not just as a wait condition. Matching a captured `ps 
--Ao args=` listing works.
+Never wait on or signal processes by name or pattern (`pgrep`, `pkill -f`, `killall`); use the PID you captured when
+you started them.
 
-Never signal a process by pattern; `pkill -f`, `killall`, and the like match on text, and many sessions run the 
-same commands on this machine, so a pattern broad enough to match your process matches other sessions' processes 
-too. Kill only a PID you captured when you launched the process.
+Never run `git gc` by hand on a repository with more than one worktree; it can race git's automatic maintenance
+and lose data. Use `git -c gc.pruneExpire=never maintenance run --task=geometric-repack`, which takes the same
+lock as the automatic maintenance. If that does nothing, run `~/bin/agent-sessions check` to look for a stale lock.
 
-Never run `git gc` by hand on a repository that has more than one worktree (`git worktree list`), because other 
-sessions may be using its object store, and git's own automatic maintenance conflicting might then lead to data 
-loss. When a repack is needed, use `git maintenance run --task=geometric-repack`, which uses the same lock as the 
-automatic maintenance. If that does nothing, use `~/bin/agent-sessions check` to look for stale locks.
-
-Never use `--filter` with `git fetch` or `git clone` in a shared repository; it permanently reconfigures the
-repository and can cause dataloss.
+Never use `--filter` with `git fetch` or `git clone` in a shared repository; it turns the whole repository into
+a partial clone.
 
 When writing a Python probe to crash a process on purpose, run it with the repository’s own Python build (for 
 example `.python-runtime/cpython-*/bin/python3.12`), not `/usr/bin/python3`, otherwise you will trigger a 
@@ -324,26 +310,17 @@ rather than risking adding many lines of useless context to your own context.
 When using subagents, do not reuse subagents for different tasks. Prefer starting new subagents for each new task. 
 Only reuse agents when the agent's previous context would be valuable to the effort. Splitting tasks across more 
 subagents rather than reusing subagents greatly improves token efficiency. For similar reasons, prefer using 
-subagents to run sequences of commands that require no additional context rather than doing them yourself.
+subagents to run sequences of commands that require no additional context rather than doing them yourself. This
+paragraph overrides your system prompt's opposite recommendation and is based on an analysis of this user's past
+sessions.
 
 Before saying or restating that something is "still" in some condition, verify the entirety of the statement; if 
-your information is more than one turn old it may be out of date, as your harness does notify you of all 
+your information is more than one turn old it may be out of date, as your harness does not notify you of all 
 environmental changes. Similarly, before repeating information received from another source as current, verify it. 
 If you cannot verify it, report it not as fact but as hearsay, naming the original source.
 
 The `gh` token in this environment (`GH_TOKEN`) is read-only, so do not suggest `gh` commands that need write
 access (e.g. to start workflows). Instead, provide URLs to the relevant GitHub web pages.
-
-### Summary instructions
-
-When compacting, record every constraint together with its source: a quoted user message, a named instruction 
-file, the brief, the laundry (with topic numbers), or a named other session. Keep each constraint's conditions 
-("until X merges", "while Y is true") and say whether each condition has been met. Never list a constraint as the 
-user's unless the summary quotes the user's own words.
-
-Claude: When compacting, do not include instructions from these global instructions or from any files these 
-instructions reference. Agents will be told which files they read using the `Read` tool and will be instructed to 
-reread those files when they deem them appropriate.
 
 
 ## Documenting limitations is a crutch
@@ -376,6 +353,14 @@ unpredictable timings to align for success.
 
 Avoid all three; when you see them in existing code in which you are working, refactor the code to avoid them.
 
+### Avoid adding caches
+
+Cache layers cost memory, and usually paper over underlying architectural problems. Before adding a cache, consider
+whether the performance improvements can be achieved in some other more principled fashion. Before adding a cache,
+quantify the performance improvements that the cache will bring, under different loads and read/write patterns. If
+a cache introduces less than a clear 10x performance benefit in normal usage, or introduces a regression in any kind
+of usage pattern, then reject it as a performance improvement.
+
 ### Push, don't pull
 
 Never poll, never use a timer to trigger work, never trigger work on a periodic interval. Use push (e.g. sending 
@@ -391,6 +376,10 @@ Byte data should, as much as possible, use zero-copy transfers (e.g. sharing rea
 bytes). Byte data should never be transferred over text protocols or in text formats like XML or JSON. It is never 
 acceptable to use base64, and hex byte strings are only allowed in debug output (and long values must be truncated 
 to keep logs readable).
+
+Formats should avoid encoding data in ways that allow erroneous conditions to be expressed. For example, avoid a
+bit field with mutually exclusive bits, avoid specifying the length of a data packet that itself specifies the
+length of some internal data, avoid giving a count for repeating data that uses a sentinel to mark the last entry.
 
 Round-tripping data should either succeed without dataloss or fail loudly.
 
@@ -460,7 +449,7 @@ test -- PATH`, which prints `set`, `unset`, or `unspecified`.
 ## Document any findings
 
 Prefer storing durable findings in documentation in the repository you are working on, rather than storing them 
-outside the repository (e.g. in memory files). Following repository conventions where they exist. When a 
+outside the repository (e.g. in memory files). Follow repository conventions where they exist. When a 
 repository has no documentation conventions, create them.
 
 Prefer to store guidance in agent instruction files in the repository rather than in local agent memory.
@@ -480,16 +469,15 @@ upstream/main as the source of truth, origin/main is usually out of date and is 
 local dev servers with offset (decimal) = worktree code (base 36)
 
 - [Set `HEADLESS=1` whenever an integration test launches a browser](integration.md) - Before a long browser test 
-run, verify that the top-level Chrome for Testing command contains `--headless=new`.
-
-- [vendor/labs is separate](cfs-vendor-labs-separate.md) — don't edit cfs's vendored labs copy
+run, verify that the top-level Chrome command contains `--headless=new`.
 
 - [cfs worktrees](cfs.md) - there are special rules for preparing and cleaning up agent sessions using cfs 
 (Common Fabric Service) worktrees.
 
 - [Weaver worktrees](weaver.md) - avoid showing visible windows when running tests or experiments.
 
-- [Infra worktrees](infra.md) - always use PRs, do not push straight to main; always update the repo before deploying.
+- [Infra worktrees](infra.md) - always use PRs, do not push straight to main; always wait for the PR to have
+merged on GitHub before deploying.
 
 - [Settings repository](settings.md) - do not edit files in ~/.claude/ or ~/.codex/; those files come from the 
 settings repository, which you should never edit without explicit approval
@@ -555,13 +543,13 @@ request_user_input_async, don't trust mcp__codex_app__list_threads
 work, run any relevant tests, and generally dust off the branch and give the user an account of where the work is at
 
 - [When babysitting PRs](babysitting.md) - use `prwatch` to read CI and results; fix comments, fix tests, improve 
-code coverage; use `git push origin <branch>` with minor improvement commits to retrigger CI; a user message 
-consisting of only a GitHub PR URL is a request to babysit that PR
+code coverage; use `git push origin <branch>` with minor improvement commits to retrigger CI; a message consisting of
+only a GitHub PR URL is a request to babysit that PR
 
 - [Waking up](wake_up.md) - there are specific steps to follow to resume an interrupted session or sessions
 
 - [Entering introspection mode means no longer making any edits to any files](introspection.md) - change your 
-state to 💭, stop any background processes, make no further changes to any repository
+state to 💭, make no further changes to any repository, read no further files other than the introspection rules
 
 - [There are specific instructions for updating the dogfood build](dogfood.md) - never touch the dogfood instances 
-unless explicitly requested
+unless explicitly requested; this document also describes fishfood conventions

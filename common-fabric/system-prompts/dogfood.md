@@ -142,10 +142,3 @@ rather than fixing it here.
 - Do not manually fix anything about this instance's data. The user wants this build to represent the most normal 
 usage situation, so any problems with the configuration have to be resolved by changing the code for all users, 
 not just tweaking settings or data locally.
-
-
-## Waiting
-
-Wait on something that belongs to your own session: the log line your own command writes when it finishes, or a 
-PID you captured when you launched it. Never use a process-name pattern; many sessions on this machine run the 
-same commands.

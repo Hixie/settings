@@ -3,6 +3,8 @@
 If the user says to babysit a PR, or just gives a PR's URL with no other instructions, then they are requesting 
 that you babysit that PR using these instructions.
 
+If the PR does not correspond to your branch, ask for confirmation from the user before babysitting the PR.
+
 When babysitting CI, your goal is to get a PR ready to merge. Address all review comments, fix all tests, and 
 improve test coverage enough for the gate to pass. A PR is ready to merge only if every CI check on the PR's head 
 commit has passed (whether or not any failing or pending checks are required or related to the PR), every Cubic 
@@ -127,7 +129,7 @@ branch name, and do not push the new branch. Only the user pushes branches to cr
 (Remember that you must print your FOOTER LINE on each turn, and update your session title any time your state 
 changes.)
 
-The current babysitting version number is Alpha Delta Alpha.
+The current babysitting version number is Alpha Delta Beta.
 
 ## Following a commit after merging
 

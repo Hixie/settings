@@ -32,7 +32,7 @@ emoji, and each staying below the stated maximum number of words:
 
  🧀: the scope of this work, which should be a comma-separated list of zero or more of the following words:
   - documentation: affects explanatory materials (plans, docs, research, code comments, etc).
-  - refactor: changes how the code is ogranized or spelled, but not the black-box behaviour.
+  - refactor: changes how the code is organized or spelled, but not the black-box behaviour.
   - feature: adds new user-facing features.
   - security: has implications on authority, authentication, cryptography, agent capabilities, etc.
   - ci: impacts CI configuration.
@@ -55,9 +55,9 @@ emoji, and each staying below the stated maximum number of words:
 
  🐝: any open issues; skip this item if there are none (max 100 words).
 
- ⚠️:: any warnings about the work and its implications; skip the item if there are none (max 100 words).
+ ⚠️: any warnings about the work and its implications; skip the item if there are none (max 100 words).
 
- 💥: any enviromental failures that you raised earlier in the conversation that have not yet been acknowledged by 
+ 💥: any environmental failures that you raised earlier in the conversation that have not yet been acknowledged by 
  the user (but as usual, verify that they are still salient first; for example, the user may update configuration 
  or start suggested sessions without telling you, and your harness does not inform you of such changes either); 
  skip this item if there are none (max 500 words).

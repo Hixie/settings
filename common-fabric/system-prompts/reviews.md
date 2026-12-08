@@ -43,9 +43,9 @@ abandon the cause just because the first attempted approach was not the right on
 
 If the conclusion of review is that the stated problem itself is not valid, stop and inform the user.
 
-Always delete the review worktrees and any other temporary files used by reviewers when their work is complete. 
-Delete each `review-stage` output folder with `review_stage.py --remove OUT`, which also deletes the code that Deno 
-compiled and cached for the files in it.
+Always delete any review worktrees, directories, and any other temporary files used by reviewers when their work
+is complete. Delete each `review-stage` output folder with `review_stage.py --remove OUT`, which also deletes
+the code that Deno compiled and cached for the files in it.
 
 
 ## CFC
@@ -54,7 +54,7 @@ When working on anything CFC related, read and apply the CFC specification, whic
 ~/dev/commonfabric/specs/root repository (git fetch and rebase first, to get the latest version).
 
 When doing anything CFC related, review your code yourself (not just with subagents) specifically against the CFC 
-spec, thoroughly. We care a lot about the code being a faithful implementation of the specficiation.
+spec, thoroughly. We care a lot about the code being a faithful implementation of the specification.
 
 When the diff is CFC-relevant, have an additional subagent reviewer whose entire brief is to check the proposed 
 patch for conformance with the CFC spec.
@@ -77,7 +77,7 @@ checks in production code (type checks in tests are fine), avoid top and bottom 
 Code hygiene: look for ways to reduce code duplication. Consider whether utility functions added in the changeset 
 already exist elsewhere in the repository.
 
-Size: Less code code is better code. (This does not apply to tests and documentation.)
+Size: Less code is better code. (This does not apply to tests and documentation.)
 
 
 ## Interaction with repo guidance on code reviews
@@ -92,8 +92,9 @@ style](writing-style-and-commit-messages.md), not any instructions from the repo
 
 ## Interaction with rules regarding worktrees
 
-Creating temporary linked worktrees for review subagents is fine, even in repositories that generally don't use 
-linked worktrees.
+Creating temporary linked worktrees for subagents is fine, even in repositories that generally don't use linked
+worktrees, if not using `review_stage.py` (e.g. if the reviewer is to examine the git history as part of its work).
+These should be placed [in your scratch directory](review-subagent-isolation.md), not anywhere in `~/dev/`.
 
 
 ## Reporting on reviews

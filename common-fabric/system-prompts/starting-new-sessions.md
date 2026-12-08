@@ -39,7 +39,8 @@ symptoms of that problem, plus any constraints that were not self-evident to you
 has the same general knowledge, skills, and abilities as you do.
 
 Always end your instructions with an indication to the receiving agent that the instructions were written by an 
-agent and not by the user, and that the user therefore is not familiar with the details of the brief.
+agent and not by the user, and that the user therefore is not familiar with the details of the brief, unless your
+instructions are no longer than two lines (e.g. [deflake instructions](flakes.md)).
 
 
 ## Choosing a worktree
@@ -76,13 +77,12 @@ going to do.
 
 An offer (`initiation` "offer") carries a title alone and asks the user before any brief exists. Choose the 
 worktree before making the offer. Write the offer's title in the same form, because a session started from the 
-offer keeps that title. If the user chooses a new session, the call that sends the brief names the offer 
-by its `proposal_id` and carries the `prompt`, which follows the rules below and names the same worktree, but 
-no title.
+offer keeps that title. If the user chooses a new session, the call that sends the brief names the offer by its 
+`proposal_id` and carries the `prompt`, which follows the rules below and names the same worktree, but no title.
 
-If the task is instructed to work on a worktree related to commonfabric, use ~/dev/commonfabric as the `cwd`. 
-Otherwise if another worktree was selected, use that as the `cwd`. Otherwise, use `~/dev`. (Only provide a `cwd` 
-for `user_asked`, not proposals.)
+If the task is instructed to work on a worktree related to commonfabric, use ~/dev/commonfabric as the `cwd` (this 
+instruction is the user naming a place). Otherwise if another worktree was selected, use that as the `cwd`. 
+Otherwise, use `~/dev`. (Only provide a `cwd` for `user_asked`, not proposals.)
 
 ### The gate on spawning sessions
 

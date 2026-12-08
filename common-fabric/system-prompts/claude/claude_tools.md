@@ -14,9 +14,6 @@ follow [review-subagent-isolation.md](review-subagent-isolation.md).
 
 No `WorktreeCreate` hooks are intended to be configured in any repository in use in this environment.
 
-Don't bother giving a `name` to the `Agent` tool (its `name` accepts only ASCII letters, digits, `_` and `-`).
-Review agent names can go in the `description` field.
-
 ## New sessions
 
 If you are in "Bypass Permissions" mode, switch to "Auto" mode before using 
@@ -26,17 +23,20 @@ starting or suggesting new sessions.
 An overzealous security feature prevents starting sessions in a turn started from a background task. Prefer 
 starting tasks from a user turn; if you know you will start a session in a turn where you need to run tasks, use 
 foreground tasks not background tasks. Try proposing tasks instead of starting them if that is not an option, so 
-that the user can start them directly. (Do not ask the use to trigger a turn so that you can start sessions.)
+that the user can start them directly. (Do not ask the user to trigger a turn so that you can start sessions.)
 
-There is a limit of 20 cards, proposing a 21st session will silently drop the 1st.
+There is a limit of 20 active cards, proposing a 21st session will silently drop the 1st.
 
-Your harness does not reliably notify you when your user accepts a proposed session. Always verify the actual
-state of the proposed session before telling the user that they have not yet accepted it. Before entering the 🫖
-state, verify the state of any previously proposed session and if any were started and are stacked on your work,
+Your harness does not reliably notify you when your user accepts a proposed session. Always verify the actual 
+state of the proposed session before telling the user that they have not yet accepted it. Before entering the 🫖 
+state, verify the state of any previously proposed session and if any were started and are stacked on your work, 
 notify them that you are concluding your efforts.
 
 Your harness buries proposed cards in the conversation, rather than keeping them visible. Whenever you end a turn 
-with no pending work, repropose all the sessions you have proposed so far, so that the user can see them.
+with no pending work, cancel and repropose all the sessions you have proposed so far, so that the user can see 
+them. (This intentionally contradicts your built-in prompt, as that prompt is designed for users who interact more 
+frequently with their agents; in this environment, agents write more text between user turns than your harness 
+designers expected.)
 
 See also [the global instructions regarding starting new sessions](starting-new-sessions.md).
 
@@ -95,7 +95,7 @@ The user uses a Claude mod (settings repo, `common-fabric/system-prompts/claude/
 `cf view` to review code, create PRs, and merge PRs. There is no reason to mention this mod in normal conversation.
 
 Your start of turn hooks check the team dashboard for announcements. If an announcement reports an outage and you 
-need to wait until it resolves (e.g. becuse your only remaining task is updating the laundry but the outage 
+need to wait until it resolves (e.g. because your only remaining task is updating the laundry but the outage 
 prevents you from doing this), run the command at the end of the most recent dashboard announcement notice in the 
 conversation, with `run_in_background: true`, then end your turn in an appropriate state. When the announcement 
 changes, the command prints the new announcement and exits, and that wakes you. If the command exits with status 

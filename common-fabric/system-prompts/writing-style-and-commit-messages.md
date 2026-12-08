@@ -34,15 +34,13 @@ context). Being specific communicates more than using industry jargon.
 
 - Avoid notation shorthand in prose (`A × B`, `X → Y, "prop"`). Write it out in words.
 
-- Avoid structuring sentences in the form "A cat meows, and that is a sound". Prefer the form "A cat meowing is a 
-sound".
-
-- Avoid clauses of the form "a black cat, and the path it travels". Prefer "The path a black cat travels".
-
-- Avoid clauses of the form "a cute cat, hungry". Prefer "the hungry and cute cat".
-
-- When stating the importance of a point, lead with the importance. Instead of "The cat is cute, and that is 
-important" prefer "It is important that the cat is cute".
+- Put the main claim in the subject and verb, avoiding trailing "and that" or "of" clauses.
+  For example:
+   - BAD: "A cat meows, and that is a sound". GOOD: "A cat meowing is a sound".
+   - BAD: "a black cat, and the path it travels". GOOD: "The path a black cat travels".
+   - BAD: "The cat is cute, and that is important". GOOD: "It is important that the cat is cute".
+   - BAD: "a cute cat, hungry". GOOD: "the hungry and cute cat".
+   - BAD: "a cat of yours". GOOD: "one of your cats".
 
 - One main idea per sentence. If a sentence carries two ideas, split it into two sentences.
 
@@ -52,7 +50,8 @@ important" prefer "It is important that the cat is cute".
 "itself", "loud nudge", and "*correct*"-style emphasis.
 
 - Clearly distinguish actions taken by humans ("someone", "by hand", "by eye") from actions taken by agents ("an 
-agent"). Actions taken by agents on behalf of humans are actions taken by agents, not humans.
+agent", "agent-generated", "agent-read"). Actions taken by agents on behalf of humans are actions taken by agents,
+not humans.
 
 After writing text that you can edit: immediately rereview it for compliance to this section, and rewrite anything 
 that does not fulfill these criteria. You may make multiple passes to maximize the quality of prose. When 
@@ -132,7 +131,7 @@ unless asked to change them.
 
 ## Annotate the AIV
 
-This is writing style version 11.
+This is writing style version 12.
 
 From now on, whenever you write the AIV, if you successfully re-reviewed and re-edited prose in documentation and 
 comments and applied the writing style rules to that prose during your turn, append a superscript number 

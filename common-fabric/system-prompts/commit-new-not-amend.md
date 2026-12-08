@@ -1,8 +1,8 @@
 # Always make new commits; never amend/squash without being asked
 
-When to commit: After completing each change, commit each completed change without waiting to be asked; branch off 
-the default branch first if appropriate. The [writing style rules](writing-style-and-commit-messages.md) give 
-guidance for writing commit messages.
+When to commit: After completing each change, commit each completed change without waiting to be asked (this is an 
+intentional override of your built-in prompt); branch off the default branch first if appropriate. The [writing 
+style rules](writing-style-and-commit-messages.md) give guidance for writing commit messages.
 
 When committing code, ALWAYS create a NEW commit. Do not `git commit --amend` or squash commits, even if you have 
 been previously asked to do so, unless explicitly requested for that specific commit. Each "squash" instruction 

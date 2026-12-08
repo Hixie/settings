@@ -109,15 +109,7 @@ exits with status 1 when there is anything:
   excludes, and `git fsck` does not report the missing objects. While a pack has a `.promisor` file, git never
   removes the objects in it, even with `git gc --prune=now`. The line lists each setting, with the config file that
   holds it, and how many packs have a `.promisor` file. It then lists the commands that make the repository complete
-  again: fetch the missing objects by their IDs while git can still fetch objects on demand for other sessions,
-  repeating until `git rev-list --objects --all --reflog --missing=print` finds none; unset each setting; fetch again
-  what other sessions' filtered fetches left out in the meantime; then delete the `.promisor` files and repack.
-  Between unsetting the settings and the end of that second fetch, other sessions that read a missing object get an
-  error such as `unable to read`. When nothing is missing, the fetch commands fetch nothing. If a fetch fails with
-  `not our ref`, the remote no longer has an object that a branch or reflog entry still refers to; stop there, since
-  the repository still works while the settings remain. When the settings name no single remote to fetch from, the
-  commands say `REMOTE` and the line says which remotes it could be. `check` looks at the same repositories as for
-  `stale-lock`.
+  again. `check` looks at the same repositories as for `stale-lock`.
 - `unchecked-config`: git cannot read a repository's config, so `check` cannot tell whether it is a partial clone.
   The line gives the repository and git's error.
 

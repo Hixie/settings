@@ -28,7 +28,7 @@ If you are a session tasked to work on a production issue or a red main, run the
 
 1. When updating your session title, if you are responsible for fixing upstream main being red or any other kind 
 of production-level blockage, start your SUMMARY with 🚨 to indicate the time-sensitive nature of your work. 
-Maintain this indication whenever updatinh your session title, until the upstream issue is resolved. By 
+Maintain this indication whenever updating your session title, until the upstream issue is resolved. By 
 definition, if your SUMMARY starts with 🚨, your state cannot be 🫖.
 
 2. Check the [laundry](topics.md) for any sign that someone else is already working on the issue. Do this in the 

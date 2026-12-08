@@ -26,7 +26,7 @@ see the referenced files for those.
 |--|--|--|--|
 | labs | | XX | No prefix, just the worktree code. This repository [is a fork, not a straight clone, with special `--port-offset` rules and certain worktrees dedicated to certain tasks](labs.md). |
 | cfs | | ℂXX | ℂ is U+2102 DOUBLE-STRUCK CAPITAL C. [The cfs repository has a number of special rules needed to handle creation and cleanup](cfs.md). |
-| weaver | commonfabric-weaver | ωXX | [Certain weaver worktrees are dedicated to certain tasks](weaver.md). |
+| weaver | | ωXX | [avoid disrupting the user by launching test windows that take user focus](weaver.md). |
 | infra | | INFRAXX | e.g. INFRA2; [never deploy infrastructure changes before they merge upstream](infra.md) |
 | web-weaver | web | web-XX | e.g. web-A1 |
 | all others | | REPO-XX | e.g. gvisor-82 |
@@ -80,16 +80,37 @@ yourself.
 An unused worktree is one that no other session (in Codex or Claude) is using, and that has no active work (you 
 may `git fetch` and check if the latest branch has been merged to determine this).
 
-Some repositories have specific guidelines for selecting worktrees, see notably the [labs](labs.md) and 
-[weaver](weaver.md) worktrees. In the absence of any other guidelines, using two-character worktrees in the range 
-10-9Z for Codex, and two-character worktrees in the range E0-VZ for Claude.
+In the absence of more specific instruction, select worktree codes following this pattern:
+
+- 10 to 1Z: for use by Codex for [production and red main fixes](prodred.md).
+- 20 to 2Z: for use by Codex for deflaking.
+- 30 to 3Z: for use by Codex for Dashboard-related work.
+- 40 to 9Z: for use by Codex for any other work.
+- 4-9: for use by Codex for new work started by the user.
+- C0-CZ: for use by Claude for CFC-related work.
+- D0-DZ: for use by Claude for Dashboard work.
+- E0-EZ: for use by Claude for [production and red main fixes](prodred.md) and other bug fixing tasks.
+- F0-FZ: for use by Claude for dealing with flakes (including those found during babysitting).
+- G0-GZ: for use by Claude for technical debt work.
+- R0-RZ: for use by Claude for regression-related work (especially performance-related work).
+- T0-TZ: for use by Claude for timeout-related, sleep-related, or retry-loop-related issues.
+- U0-UZ: for use by Claude for user-facing improvements.
+- V0-VZ: for use by Claude for work related to `cf view`.
+- Z0-ZZ: for use by Claude for work related to agent instructions or other repo management issues.
+- B, H, J, L, M, N, P, Q, S, W, X, Y: for use by Claude for new work started by the user.
+- B0-BZ, H0-HZ, J0-JZ, etc: for use by Claude for follow-up work from another session in the same range.
+
+When selecting worktrees across repos for related work, prefer using the same worktree code in each. When the user 
+starts a session that involves starting other sessions, i.e. a coordinating session, prefer using one of the 
+single-character worktree codes and keep all subsequent work within worktrees with the same prefix.
 
 `~/bin/agent-sessions free REPO --harness HARNESS [--prefix X]` lists the worktrees of REPO that no session claims 
-or is stacked on and that no pending card names, that have no uncommitted changes, and whose checked-out commit is on 
-the main branch as last fetched, keeping only the codes set aside for HARNESS (`claude` or `codex`), and, with 
-`--prefix`, only those that start with X. Take X from the repository's guidelines above, and leave `--prefix` out 
-when they name no single prefix. `~/bin/agent-sessions worktrees IDENT` lists the sessions that claim the worktree
-with identifier IDENT or are stacked on it, and the pending cards that name it. See [agent-sessions](agent-sessions.md).
+or is stacked on and that no pending card names, that have no uncommitted changes, and whose checked-out commit is 
+on the main branch as last fetched, keeping only the codes set aside for HARNESS (`claude` or `codex`), and, with 
+`--prefix`, only those that start with X. Take X from the guidelines above.
+
+`~/bin/agent-sessions worktrees IDENT` lists the sessions that claim the worktree with identifier IDENT or are 
+stacked on it, and the pending cards that name it. See [agent-sessions](agent-sessions.md).
 
 
 ## Creating worktrees
@@ -137,19 +158,24 @@ subagents did not create.
 
 ## Stacked worktrees
 
-When you decide that your work is stacked on another agent's work (indicated by you being in the 📚 state), it is 
-imperative that you signal the other agent to tell it about your dependency. Do not enter the 📚 state until you 
-have received confirmation from the other agent that it will notify you upon completion. Even if your brief tells 
-you explicitly that you are so stacked, you must still proactively contact the other session so that it is aware 
-of your relationship. (A worktree that must land after another counts as stacked on it, even when it holds none of 
-its commits.)
+A worktree that must land after another counts as stacked on it, even when it holds none of its commits.
+
+If your work is stacked on another agent's work, and that agent's work has not yet landed, then your state is "📚 
+(WORKTREES)", where WORKTREES is a comma-separated list of the worktree identifiers that this work is stacked on 
+top of or that must merge before your work can merge.
+
+When you decide that your work is stacked on another agent's work, it is imperative that you signal the other 
+agent to tell it about your dependency. Remain in your previous state (do not enter the 📚 state) until you have 
+received confirmation from the other agent that it will notify you upon completion. Even if your brief tells you 
+explicitly that you are so stacked, you must still proactively contact the other session so that it is aware of 
+your relationship.
+
+When you are stacked on another agent and that agent notifies you of a change in status, immediately 
+[reorient](reorient.md).
+
+When another agent notifies you that it is stacked on your work, confirm your understanding with that session and 
+make sure that you notify it of the completion of your work (or that your work has been abandoned, or handed off 
+to another agent) before you enter the 🫖 state.
 
 `~/bin/agent-sessions graph` lists which sessions are stacked on which, and `~/bin/agent-sessions check` lists, 
 among other problems, sessions stacked on worktrees that no session claims or whose work has finished.
-
-When another agent notifies you that it is stacked on your work, confirm your understanding with that session and
-make sure that you notify it of the completion of your work (or that your work has been abandoned, or handed off
-to another agent) before you enter the 🫖 state.
-
-When you are stacked on another agent and that agent notifies you of a change in status, switch to back to 🧱 or
-🐤 as appropriate and [reorient](reorient.md).

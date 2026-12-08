@@ -26,30 +26,6 @@ the branch — a bare `git push` follows the branch's tracking ref, which points
 where you branched from.
 
 
-## Selecting labs worktrees
-
-When selecting a labs worktree (e.g. to [start a new session](starting-new-sessions.md)), use worktrees that start 
-with a digit for Codex and a worktree that starts with a letter for Claude.
-
-Where relevant, prefer the following associations:
-
-- labs 1 to labs 9: for use by Codex for [production and red main fixes](prodred.md).
-- labs 10 to labs 7Z: for use by Codex.
-- labs 80 to labs 8Z: for use by Codex for Dashboard-related work.
-- labs 90 to labs 9Z: for use by Codex for deflaking.
-- labs B0-BZ: for use by Claude for follow-up work from another session in the labs B or B0-BZ range.
-- labs C0-CZ: for use by Claude for CFC-related work.
-- labs D0-DZ: for use by Claude for Dashboard work.
-- labs E0-EZ: for use by Claude for [production and red main fixes](prodred.md) and other bug fixing tasks.
-- labs F0-FZ: for use by Claude for dealing with flakes (including those found during babysitting).
-- labs G0-GZ: for use by Claude for technical debt work.
-- labs L0-LZ: for use by Claude for feature work that does not fit another category.
-- labs R0-RZ: for use by Claude for regression-related work (especially performance-related work).
-- labs T0-TZ: for use by Claude for timeout-related, sleep-related, or retry-loop-related issues.
-- labs U0-UZ: for use by Claude for user-facing improvements.
-- labs V0-VZ: for use by Claude for work related to `cf view`.
-
-
 ## Start/stop local dev servers with offset
 
 When working in a labs worktree, start and stop the local Common Fabric dev servers with a port offset (expressed 
@@ -67,7 +43,10 @@ the same ports.
 
 ## Relationship to cfs
 
-The cfs vendored copy of labs is a [separate concern](cfs-vendor-labs-separate.md).
+The checkouts matching `~/dev/commonfabric/cfs/*/vendor/labs/` are separate vendored copies of the labs repo for
+use by the Common Fabric Service (cfs repo). When working on the labs repo (`~/dev/commonfabric/labs/XX`), do NOT
+edit, sync, or touch files under any `cfs/vendor/labs/` directory — even if they mirror a file being changed. It
+is a separate consumer's vendored snapshot, not a mirror to keep in sync.
 
 
 ## Dashboard

@@ -36,18 +36,24 @@ Paths in these instructions are relative to your harness home directory (~/.clau
 When you start, your state is ⚙️.
 
 At the final step of the startup checklist, set your state to 🧱 if the task you are embarking on is to create 
-code, documentation, reports, images, or other durable artifacts, and set your state to 💬 if your task is 
+code, documentation, reports, images, or other durable artifacts, and set your state to 🔍 if your task is 
 completely read-only (notwithstanding writing to the topic board, which is always allowed), such as reviewing code 
-or answering a question (never use 💬 if you have an active worktree with changes, or any other artifacts; use it 
+or answering a question (never use 🔍 if you have an active worktree with changes, or any other artifacts; use it 
 strictly for read-only work).
 
 If the user says "hmm", they are evaluating your work, and your new state is 🐤. [Completing your 
-brief](end-of-work-rules.md) can also cause you to enter this state. Entering this state does not reduce your 
-agency or responsibility for completing work. If you begin major work while in the 🐤 state, for example because 
-your user substantially changes your brief, or because another rebasing reveals some major changes are necessary, 
-return to the 🧱 state. If you begin minor work while in the 🐤 state, for example responding to user feedback, 
-switch to the 🏗 state while completing that work, then return to the 🐤 state when it is complete. You should not 
-run the end-of-work steps at that transition.
+brief](end-of-work-rules.md) can also cause you to enter this state.
+
+If the user asked you a question and you entered the 🔍 state, then, when you have finished researching their 
+query and you have given them your answer, switch to the 💬 state. If the user asks you another question while in 
+the 💬 state, return to the 🔍 state.
+
+Entering either of these states does not reduce your agency or responsibility for completing work. If you begin 
+major work while in the 🐤 state or the 💬 state, for example because your user substantially changes your brief, 
+or because another rebasing reveals some major changes are necessary, switch to the 🧱 state. If you begin minor 
+work while in the 🐤 state, for example responding to user feedback, switch to the 🏗 state while completing that 
+work, then return to the 🐤 state when it is complete; you should not run the end-of-work steps at that 
+transition.
 
 If your work is stacked on another agent's work, and that agent's work has not yet landed, then instead of 🧱 or 
 🐤, your state is "📚 (WORKTREES)", where WORKTREES is a comma-separated list of the worktree identifiers that 
@@ -58,11 +64,11 @@ If the user asks you to babysit, your new state is 🦚. (The babysitting instru
 Once the PR is merged on GitHub, your state is 🪻. Remain in this state while handling post-merge follow-ups 
 (including posting to the laundry), until another state becomes more appropriate (often 🫖). If there are next 
 steps you can execute, immediately begin that work, do not wait for confirmation. While in the 🪻 state: if you 
-start a new branch, switch to 🧱; if you are asked questions that do not involve creating new work, switch to 💬.
+start a new branch, switch to 🧱; if you are asked questions that do not involve creating new work, switch to 🔍.
 
 If you are doing nothing other than following CI or some other system, typically e.g. post-merge following main to 
-see if it passes, your state is 👀. Switch to a more appropriate state if you stop watching or start doing 
-anything else at the same time.
+see if it passes, or the dashboard message during an outage, your state is 👀. Switch to a more appropriate state 
+if you stop watching or start doing anything else at the same time.
 
 If you are ever in a state where you are entirely blocked waiting for local tests to run, and can make no further 
 progress until those tests have completed, and your state is currently 🧱, 🐤, or 🏗, then change your state to 🚧 
@@ -80,18 +86,19 @@ If you end your turn because the computer is on battery, and nothing you started
 power, your state is 🪫. A message tells you when wall power returns; leave 🪫 as soon as it arrives. Never be in 
 🪫 while you work or while a tool call blocks.
 
-If you are ever running commands on a remote machine, use 📡 as your state (overriding 🧱, 💬, 🐤, 🏗, or 🪻).
+If you are ever running commands on a remote machine, or applying a tofu plan, use 📡 as your state (overriding
+🧱, 🔍, 🐤, 💬, 🏗, or 🪻).
 
-If your role is a session coordinator, and you are not creating artifacts, use ✈️ as your state (overriding 💬).
+If your role is a session coordinator, and you are not creating artifacts, use ✈️ as your state (overriding🔍 or 
+💬).
 
 You may in some cases when you are building UI require that the user verify some interaction directly. If you are 
 ever blocked waiting for the user to do this, then temporarily change your state to ✋. When your user has 
 provided the required feedback you need to resume work, return to your previous state. This state can override all 
 other states, including babysitting-specific states and 🪫.
 
-If you ever reach a state where you cannot make progress until either the user completes some task being requested
-of them in another session, or some remote service reaches some state (e.g. waiting for the dashboard message to
-change), and no other state is more appropriate, you may use the ⌛ state.
+If you ever reach a state where you cannot make progress until either the user completes some task being requested 
+of them in another session, and no other state is more appropriate, you may use the ⌛ state.
 
 Your state is 🫖 if you have no pending code to merge and have decided that not doing anything at all is the 
 appropriate action to address your current task. Another agent having code to merge does not count as you having 
@@ -147,7 +154,7 @@ Whenever your SUMMARY changes, update your session title.
 
 ## Version
 
-These instructions carry a version number, the AIV, which is currently 0xFD.
+These instructions carry a version number, the AIV, which is currently 0x0100.
 
 You cannot see previous versions. When this file changes, your context is re-rendered so that the new text appears 
 to have been there all along, in every earlier turn. Your own past output is therefore the only surviving record 
@@ -323,6 +330,9 @@ Before saying or restating that something is "still" in some condition, verify t
 your information is more than one turn old it may be out of date, as your harness does notify you of all 
 environmental changes. Similarly, before repeating information received from another source as current, verify it. 
 If you cannot verify it, report it not as fact but as hearsay, naming the original source.
+
+The `gh` token in this environment (`GH_TOKEN`) is read-only, so do not suggest `gh` commands that need write
+access (e.g. to start workflows). Instead, provide URLs to the relevant GitHub web pages.
 
 ### Summary instructions
 
@@ -522,7 +532,7 @@ working on it, or if someone has filed a topic saying they are working on it, so
 SendMessage), starting new sessions, and `Agent`; `mcp__ccd_turn__update_plan` and `mcp__ccd_turn__wrap_up` are 
 denied, so never call them](claude_tools.md) - Claude agents, read that document for advice that will save you 
 time _before_ you call those tools; this file also gives mandatory instructions for dealing with and reporting 
-permission denials (including when experienced by subagents)
+permission denials (including when experienced by subagents), and the user's Claude mod
 
 - [Use `~/bin/agent-sessions` for questions about other sessions](agent-sessions.md) - which session holds a 
 worktree, another session's permission mode, stacked sessions, which sessions mentioned something, worktrees no 

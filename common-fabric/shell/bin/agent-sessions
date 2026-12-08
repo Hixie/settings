@@ -4,9 +4,10 @@
 Reads the files the Claude desktop app, Claude Code, and Codex keep on disk,
 and decides which session holds which worktree with the code of the hook that
 guards session spawning, ~/.claude/hooks/spawn-task-gate.py, so that this
-tool and that hook give the same answer. Run it with --help for the
-commands, and see ~/.claude/agent-sessions.md for what they do. It changes
-nothing but its own cache.
+tool and that hook give the same answer. Its check command also reports
+stale git maintenance locks in the repositories under ~/dev. Run it with
+--help for the commands, and see ~/.claude/agent-sessions.md for what they
+do. It changes nothing but its own cache.
 """
 
 import argparse
@@ -506,6 +507,52 @@ def problems(sessions):
     return found
 
 
+def duration(seconds):
+    """A length of time in words, in the largest whole unit it fills, or
+    "0 minutes" for anything shorter than a minute."""
+    for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60)):
+        count = int(max(seconds, 0) // size)
+        if count or unit == "minute":
+            return "%d %s%s" % (count, unit, "" if count == 1 else "s")
+
+
+def stale_locks(top):
+    """Each maintenance lock that no process has open in the repositories
+    under `top`, not looking inside working trees, as (kind of problem,
+    description). A running `git maintenance` keeps its lock open, and while
+    the lock exists every later automatic maintenance run does nothing. A
+    lock that is removed or replaced while it is being checked is not
+    reported. A lock about which lsof reports an error is reported as
+    unchecked."""
+    def identity(path):
+        try:
+            facts = os.stat(path)
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        return facts.st_ino, facts.st_mtime
+
+    for directory, subdirectories, _ in os.walk(top):
+        subdirectories.sort()
+        if not os.path.lexists(os.path.join(directory, ".git")):
+            continue
+        subdirectories.clear()
+        lock = os.path.join(directory, ".git", "objects", "maintenance.lock")
+        first = identity(lock)
+        if not first:
+            continue
+        holders = subprocess.run(["lsof", "-w", "-t", "--", lock], capture_output=True, text=True)
+        if identity(lock) != first:
+            continue
+        if holders.stderr or holders.returncode not in (0, 1):
+            yield ("unchecked-lock", "%s exists, but lsof cannot tell whether a process has it "
+                   "open (exit status %d): %s" % (lock, holders.returncode,
+                                                  holders.stderr.strip() or "no message"))
+        elif not holders.stdout:
+            age = datetime.datetime.now().timestamp() - first[1]
+            yield ("stale-lock", "%s is %s old and no process has it open, so git's automatic "
+                   "maintenance does nothing in that repository" % (lock, duration(age)))
+
+
 def resolve_worktree(query):
     """(kind, name, path) for a query that names a worktree, as in "VB",
     "labs VB", "ωLF", "INFRAE0", "contraptions", "labs", or a path,
@@ -652,7 +699,7 @@ def command_worktrees(args, sessions):
 
 
 def command_check(args, sessions):
-    found = problems(sessions)
+    found = [*problems(sessions), *stale_locks(gate.DEV)]
     emit(args, [{"problem": kind, "text": text} for kind, text in found],
          ["%s: %s" % problem for problem in found] or ["no problems found"])
     if found:
@@ -1318,7 +1365,7 @@ def main(argv=None):
                     "holds it, and what is stacked on it")
     trees.add_argument("query", nargs="*", help="only these worktrees")
     command("check", command_check, "problems with the sessions' claims on "
-            "worktrees; exits 1 when there are any")
+            "worktrees, and stale git maintenance locks; exits 1 when there are any")
     free = command("free", command_free, "worktrees of a repository that no "
                    "session uses")
     free.add_argument("repository", help="e.g. labs, cfs, weaver, infra, deno")

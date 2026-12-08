@@ -927,6 +927,70 @@ class Check(unittest.TestCase):
         present = [agent_sessions.Session("claude", "local_y", "VA: 🧱 Fine", HOME, None, {})]
         self.assertEqual([kind for kind, _ in agent_sessions.problems(present)], ["unguarded"])
 
+    def test_stale_maintenance_locks(self):
+        def lock(parent):
+            path = os.path.join(parent, "root", ".git", "objects", "maintenance.lock")
+            open(path, "w").close()
+            self.addCleanup(os.remove, path)
+            return path
+
+        def reported():
+            return sorted(row["text"] for row in run("check")[0] if row["problem"] == "stale-lock")
+
+        # A repository inside a working tree is not looked at.
+        nested = os.path.join(LABS, "EF", "nested")
+        git("init", "-q", os.path.join(nested, "root"))
+        self.addCleanup(shutil.rmtree, nested)
+        lock(nested)
+
+        def text_for(path, age):
+            return ("%s is %s old and no process has it open, so git's automatic maintenance "
+                    "does nothing in that repository" % (path, age))
+        stale, held = lock(LABS), lock(os.path.join(HOME, "dev", "commonfabric", "cfs"))
+        old = time.time() - 3 * 86400 - 60
+        os.utime(stale, (old, old))
+        with open(held, "a"):
+            self.assertEqual(reported(), [text_for(stale, "3 days")])
+        self.assertEqual(reported(), sorted([text_for(stale, "3 days"),
+                                             text_for(held, "0 minutes")]))
+
+    def test_locks_that_change_or_that_lsof_cannot_read(self):
+        top = os.path.join(HOME, "lsof-cases")
+        git("init", "-q", os.path.join(top, "repository"))
+        self.addCleanup(shutil.rmtree, top)
+        lock = os.path.join(top, "repository", ".git", "objects", "maintenance.lock")
+        fake = os.path.join(top, "bin", "lsof")
+        os.makedirs(os.path.dirname(fake))
+        self.addCleanup(os.environ.__setitem__, "PATH", os.environ["PATH"])
+        os.environ["PATH"] = os.path.dirname(fake) + os.pathsep + os.environ["PATH"]
+
+        def outcome(script):
+            """What stale_locks gives for a fresh lock while lsof runs
+            `script`, whose fourth argument is the lock's path."""
+            open(lock, "w").close()
+            with open(fake, "w") as handle:
+                handle.write("#!/bin/sh\n%s\n" % script)
+            os.chmod(fake, 0o755)
+            return [text if kind == "unchecked-lock" else kind
+                    for kind, text in agent_sessions.stale_locks(top)]
+        self.assertEqual(outcome("exit 1"), ["stale-lock"])
+        self.assertEqual(outcome("echo $$"), [])
+        self.assertEqual(outcome('rm "$4"; exit 1'), [])
+        self.assertEqual(outcome('rm "$4"; echo "lsof: status error on $4" >&2; exit 1'), [])
+        self.assertEqual(outcome('rm "$4"; touch "$4"; exit 1'), [])
+        self.assertEqual(outcome("echo 'lsof: permission denied' >&2; exit 1"), [
+            "%s exists, but lsof cannot tell whether a process has it open (exit status 1): "
+            "lsof: permission denied" % lock])
+        self.assertEqual(outcome("exit 2"), [
+            "%s exists, but lsof cannot tell whether a process has it open (exit status 2): "
+            "no message" % lock])
+
+    def test_duration(self):
+        self.assertEqual([agent_sessions.duration(seconds)
+                          for seconds in (-90000, 0, 59, 60, 3599, 7300, 86400, 3 * 86400 + 5)],
+                         ["0 minutes", "0 minutes", "0 minutes", "1 minute", "59 minutes", "2 hours",
+                          "1 day", "3 days"])
+
     def test_text(self):
         self.assertIn("conflict: INFRAE0 is held by 2 sessions: ", text("check"))
         out = io.StringIO()

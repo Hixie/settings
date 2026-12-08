@@ -4,7 +4,8 @@
 programs keep on disk, in one command, without the desktop app's session-management tools. Use it to find which
 session holds a worktree, what state a session is in, which sessions are stacked on which, what permission mode
 another session is in, where a session's transcript is, which sessions mentioned something, which worktrees no
-session uses, and which sessions to wake up. It changes nothing but its own cache.
+session uses, and which sessions to wake up. Its `check` command also finds git repositories whose automatic
+maintenance has stopped because of a stale lock. It changes nothing but its own cache.
 
 ```sh
 agent-sessions                         # one line per current session
@@ -14,7 +15,7 @@ agent-sessions show --worktree VB      # the sessions that claim labs VB
 agent-sessions show --session 8eb1a0c3 # a session, by its ID or the start of it
 agent-sessions search 'prune.*cache'   # the sessions whose messages mention it
 agent-sessions worktrees               # each claimed worktree and its holders
-agent-sessions check                   # conflicting and unguarded claims
+agent-sessions check                   # conflicting claims, stale git locks
 agent-sessions free labs               # labs worktrees that no session uses
 agent-sessions wake                    # sessions to wake up or tell to reorient
 agent-sessions graph --mermaid         # which sessions are stacked on which
@@ -69,8 +70,8 @@ could match, so it needs ripgrep.
 sessions hold it, which sessions with no running process claim it, which cards name it, and which sessions are
 stacked on it. Name worktrees to print only those, whether or not a session claims them.
 
-`check` prints what is wrong with the sessions' claims on worktrees, and exits with status 1 when there is
-anything:
+`check` prints what is wrong with the sessions' claims on worktrees and with the repositories under `~/dev`, and
+exits with status 1 when there is anything:
 
 - `conflict`: two or more sessions hold the same worktree.
 - `card-conflict`: a pending card names a worktree that a session claims or that another session's pending
@@ -87,6 +88,16 @@ anything:
 - `unlisted-base`: a session's state is 📚, but its title lists no worktree it is stacked on.
 - `unrecognised`: a title lists something that is neither a worktree identifier nor a pull request number such as
   `#12`, for example `𝛌G3`, so the spawn gate does not count it.
+- `stale-lock`: a repository's `.git/objects/maintenance.lock` exists and no process has it open. The line gives the
+  lock's path and how long ago it was last changed. A running `git maintenance` keeps its lock open, so a lock that
+  no process has open was left behind when a run crashed or was killed. While it exists, the maintenance that `git
+  commit`, `git fetch` and similar commands start in the background does nothing and reports nothing, so loose
+  objects pile up and git slows down. The global instructions' rule against running `git gc` by hand says what to
+  do about it. `check` looks in each directory under `~/dev` that has a `.git` directory, without looking inside
+  working trees, and asks `lsof` whether a process has the lock open. A lock that is removed or replaced while
+  `check` looks at it is not reported.
+- `unchecked-lock`: a repository's maintenance lock exists, but `lsof` reported an error, so `check` cannot tell
+  whether it is stale. The line gives the lock's path and the error.
 
 A repository's main worktree is reported only as `missing` or `main-base`, since any number of sessions can read it at
 once.

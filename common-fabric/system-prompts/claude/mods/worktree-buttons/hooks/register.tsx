@@ -13,7 +13,7 @@ import { parseTitle } from './title.js'
 // each worktree, the band above the prompt shows a button labeled with the
 // identifier and what pressing the button does, and sometimes dim buttons
 // beside it; the README lists the labels. After them, the band shows a button
-// for each topic the conversation names, such as top/1234. While the buttons
+// for each topic the agent names, such as top/1234. While the buttons
 // are being worked out, the band shows a spinner in their place. At the right,
 // the band shows how full the context window is and, below that, how many
 // times the conversation has been compacted.
@@ -241,10 +241,10 @@ async function inspect(
 }
 
 // A button for each topic, such as top/1234, that the text of the
-// conversation's messages names, in the order they are first named. A press
-// opens the topic with `l`.
+// conversation's assistant messages names, in the order they are first named.
+// A press opens the topic with `l`.
 async function topicButtons($: EngineInterface, itermRun: string): Promise<readonly WorktreeButton[]> {
-  const named = (await $.session.messages()).flatMap(({ text }) => text.match(/\btop\/[0-9]+\b/gu) ?? [])
+  const named = (await $.session.messages()).filter(({ role }) => role === 'assistant').flatMap(({ text }) => text.match(/\btop\/[0-9]+\b/gu) ?? [])
   return [...new Set(named)].map(topic => ({ id: topic, label: topic, action: { kind: 'terminal', argv: [itermRun, `l ${topic}`] } }))
 }
 

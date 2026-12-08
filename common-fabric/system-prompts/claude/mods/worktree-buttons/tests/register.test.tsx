@@ -370,31 +370,38 @@ test('a message names no worktree when the others in the title are skipped', asy
   expect(w.said).toEqual(['squash'])
 })
 
-test('each topic the conversation names has a button, after the worktrees, that opens it', async ($, on) => {
+test('each topic the agent names has a button, after the worktrees, that opens it', async ($, on) => {
   const w = world('💬 Question', {
     [`${CF}/labs/D0`]: { remotes: LABS_REMOTES, branch: 'fix', commits: ['aaa'] },
   })
-  w.conversation = ['What did top/1234 decide?', 'It points at top/56.\nLike top/1234, it is open.', 'Not stop/7, laptop/8, top/9x, or top/.']
+  // The conversation alternates user and assistant messages, starting with a
+  // user one. User messages, such as a subagent's report, are not read.
+  w.conversation = [
+    'What did top/1234 decide? The helper listed top/77.',
+    'It points at top/56.\nLike top/1234, it is open.',
+    'And top/88?',
+    'Not stop/7, laptop/8, top/9x, or top/.',
+  ]
   // A tool call and its result are not read.
   w.toolText = 'topics list: top/999'
   host(on, w)
   await start($)
 
   for (const surface of SURFACES) {
-    expect(await labels($, surface)).toEqual({ buttons: ['top/1234', 'top/56'], texts: [] })
+    expect(await labels($, surface)).toEqual({ buttons: ['top/56', 'top/1234'], texts: [] })
   }
   await press($, 'top/56')
   expect(w.ran).toEqual([iterm('l top/56')])
 
   w.title = 'D0: 🧱 Work'
-  w.conversation = [...w.conversation, 'Then top/3.']
+  w.conversation = [...w.conversation, 'Go on with top/4.', 'Then top/3.']
   await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
-  expect(await labels($, 'desktop')).toEqual({ buttons: ['D0: REVIEW', 'top/1234', 'top/56', 'top/3'], texts: [] })
+  expect(await labels($, 'desktop')).toEqual({ buttons: ['D0: REVIEW', 'top/56', 'top/1234', 'top/3'], texts: [] })
 
-  // A conversation that names no topic, with no worktrees, leaves the band to
-  // the engine.
+  // A conversation in which only user messages name topics, with no
+  // worktrees, leaves the band to the engine.
   w.title = '💬 Question'
-  w.conversation = ['Not stop/7 either.']
+  w.conversation = ['A subagent reported top/5.', 'Not stop/7 either.']
   await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
   expect(await labels($, 'desktop')).toEqual({ buttons: [], texts: ['engine'] })
 })
@@ -841,7 +848,7 @@ test('a press says why nothing happened, and says nothing when it worked', async
 
 test('a topic press brings iTerm2 forward when the shell is busy, and says so when that fails', async ($, on) => {
   const w = world('💬 Read a topic', {})
-  w.conversation = ['see top/12']
+  w.conversation = ['Which topic?', 'See top/12.']
   w.pressFails = 'busy'
   host(on, w)
   await start($)

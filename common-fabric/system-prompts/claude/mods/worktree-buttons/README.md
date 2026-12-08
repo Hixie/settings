@@ -113,7 +113,7 @@ session is frontmost, so macOS asks once whether Claude may control iTerm2.
 ## Topic buttons
 
 After the worktrees' buttons, the band shows a button for each topic on the
-team's topics board that the conversation names, such as `top/1234`, labeled
+team's topics board that the agent names, such as `top/1234`, labeled
 with that name. A press runs `l top/1234` in iTerm2 in the same way, which
 opens the topics board in the terminal with that topic showing. The buttons
 are in the order the topics are first named. A name counts only as a whole
@@ -122,13 +122,14 @@ whenever the worktree buttons are, and they show even when the title names no
 worktrees.
 
 The mod reads the newest 4096 entries of the conversation with
-`$.session.messages()` and looks only at the text of its user and assistant
-messages, not at tool calls or their results, so a topics board listing that
-an agent reads does not add a button for every topic in it. User messages
-include text the engine adds on the person's behalf, such as the instructions
-of a skill the agent loads or a subagent's report, because the entries
-`$.session.messages()` returns do not say which user messages the person
-typed.
+`$.session.messages()` and looks only at the text of its assistant messages:
+what the main agent wrote, which is what the person reads. It does not look at
+tool calls, their results, or user messages. A user message can hold text the
+engine adds, such as a subagent's report or the instructions of a skill, and
+the entries `$.session.messages()` returns do not say which user messages the
+person typed. So a topics board listing that an agent or a subagent reads adds
+a button only for the topics the agent goes on to name, and a topic that only
+the person names has no button.
 
 ## Context gauge
 

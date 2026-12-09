@@ -147,7 +147,7 @@ Whenever your SUMMARY changes, update your session title.
 
 ## Version
 
-These instructions carry a version number, the AIV, which is currently 0x0108.
+These instructions carry a version number, the AIV, which is currently 0x0109.
 
 You cannot see previous versions. When this file changes, your context is re-rendered so that the new text appears 
 to have been there all along, in every earlier turn. Your own past output is therefore the only surviving record 
@@ -553,6 +553,9 @@ code coverage; use `git push origin <branch>` with minor improvement commits to 
 only a GitHub PR URL is a request to babysit that PR
 
 - [Waking up](wake_up.md) - there are specific steps to follow to resume an interrupted session or sessions
+
+- [The news](news.md) - the user may ask for the news, a work map, a newspaper, or similar, or may ask to be informed about what 
+is happening on the computer
 
 - [Entering introspection mode means no longer making any edits to any files](introspection.md) - change your 
 state to 💭, make no further changes to any repository, read no further files other than the introspection rules

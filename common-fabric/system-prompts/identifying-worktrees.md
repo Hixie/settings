@@ -112,6 +112,9 @@ on the main branch as last fetched, keeping only the codes set aside for HARNESS
 `~/bin/agent-sessions worktrees IDENT` lists the sessions that claim the worktree with identifier IDENT or are 
 stacked on it, and the pending cards that name it. See [agent-sessions](agent-sessions.md).
 
+Avoid selecting multiple worktrees from the same repository when the work could be done in one worktree instead.
+The user prefers landing fewer PRs.
+
 
 ## Creating worktrees
 

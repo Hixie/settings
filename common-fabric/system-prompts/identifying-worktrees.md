@@ -158,11 +158,14 @@ subagents did not create.
 
 ## Stacked worktrees
 
-A worktree that must land after another counts as stacked on it, even when it holds none of its commits.
+A worktree that must land after another counts as stacked on it, even when it holds none of its commits. A session 
+whose work is blocked until another session's worktree progresses similarly counts as stacked on that other 
+session's worktree.
 
-If your work is stacked on another agent's work, and that agent's work has not yet landed, then your state is "📚 
-(WORKTREES)", where WORKTREES is a comma-separated list of the worktree identifiers that this work is stacked on 
-top of or that must merge before your work can merge.
+If your work is stacked on another agent's work, and that agent's work has not yet reached the state you are 
+waiting for (typically, merging upstream), then your state is "📚 (WORKTREES)", where WORKTREES is a 
+comma-separated list of the worktree identifiers that your work is stacked on top of, however you are defining 
+that in your case.
 
 When you decide that your work is stacked on another agent's work, it is imperative that you signal the other 
 agent to tell it about your dependency. Remain in your previous state (do not enter the 📚 state) until you have 

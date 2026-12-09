@@ -147,7 +147,7 @@ Whenever your SUMMARY changes, update your session title.
 
 ## Version
 
-These instructions carry a version number, the AIV, which is currently 0x0105.
+These instructions carry a version number, the AIV, which is currently 0x0108.
 
 You cannot see previous versions. When this file changes, your context is re-rendered so that the new text appears 
 to have been there all along, in every earlier turn. Your own past output is therefore the only surviving record 
@@ -364,7 +364,7 @@ of usage pattern, then reject it as a performance improvement.
 ### Push, don't pull
 
 Never poll, never use a timer to trigger work, never trigger work on a periodic interval. Use push (e.g. sending 
-notifications on long-lived sockets) instead.
+notifications on long-lived sockets) instead. ("Work" here does not include UI animations.)
 
 ### Data formats, protocols, and storage
 
@@ -381,7 +381,7 @@ Formats should avoid encoding data in ways that allow erroneous conditions to be
 bit field with mutually exclusive bits, avoid specifying the length of a data packet that itself specifies the
 length of some internal data, avoid giving a count for repeating data that uses a sentinel to mark the last entry.
 
-Round-tripping data should either succeed without dataloss or fail loudly.
+Round-tripping data should either succeed without data loss or fail loudly.
 
 In general, prefer the simplest carrier possible. UDP is simpler than TCP, which is simpler than WebSockets, which 
 is simpler than Server Sent Events, which is simpler than REST. A bespoke binary protocol is simpler than a 
@@ -410,6 +410,12 @@ array instead. Spreading an array with thousands of values can cause a stack ove
 Prompting the user for permission is not a security model. Users are not qualified to advocate on their behalf. 
 Even among experienced users, prompts lead to prompt-fatigue. Attackers can always make dangerous operations seem 
 safe to a user. Security cannot rely on the user to verify what operations are safe and which are not.
+
+A prompt is also not a good way to obtain consent or to prevent mistakes. Prompt fatigue means the user is not 
+giving meaningful informed consent, nor meaningfully understanding the mistake the prompt would guard against. 
+Interrupting the user also puts them in the wrong frame of mind for either. Use other mechanisms, as documented in 
+the literature: for example, let the action that expresses the user's choice grant exactly the access it names, 
+and offer undo instead of asking for confirmation.
 
 ### Private API usage
 

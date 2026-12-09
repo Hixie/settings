@@ -36,7 +36,7 @@ emoji, and each staying below the stated maximum number of words:
   - feature: adds new user-facing features.
   - security: has implications on authority, authentication, cryptography, agent capabilities, etc.
   - ci: impacts CI configuration.
-  - dev: impacts developer tooling or team tooling, such as dashboards.
+  - dev: impacts developer tooling or team tooling, such as dashboards, agent instructions.
   - local: impacts the user's machine or private repos (settings, contraptions, usable-git).
   - tests: any code changes exclusively affect tests, not production code
   - logic: changes what the production code does (e.g. fixing a bug, changing an implementation's intent).

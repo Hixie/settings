@@ -9,8 +9,9 @@ else. If the failure was caused by the PR or branch, report this. If the branch 
 there is no need to resolve the issue, another agent (the one owning the branch) will do so; you may send it your 
 findings to help it make progress.
 
-For a labs test, the dashboard lists every test that pull requests hold back as flaky at 
-https://dashboard.saga-castor.ts.net/test-selection/flaky.json, as JSON; "Flaky tests as JSON" in labs' 
+The dashboard lists every test that pull requests hold back as flaky, as JSON, at a path that starts with the 
+repository's name: https://dashboard.saga-castor.ts.net/labs/test-selection/flaky.json for labs, and 
+https://dashboard.saga-castor.ts.net/cfs/test-selection/flaky.json for cfs. "Flaky tests as JSON" in labs' 
 `dashboard/README.md` defines its fields. Read it with `curl`, not by scraping the dashboard's pages. A test's 
 `disagreements` are the runs in which one commit both passed and failed: each failing run gives the `url` of its 
 workflow run attempt and the `job` whose log holds the failure. A `lastRun` long ago, or `null`, means nothing runs 
@@ -35,10 +36,11 @@ improve the CI situation to include appropriate logging. In this case, inform th
 deflake but are instead taking this backup path to help deflakers in the future.
 
 After your PR merges (state 🪻), mark each test that you fixed: send a `PUT` to 
-https://dashboard.saga-castor.ts.net/test-selection/flaky/fixes with the JSON body `{"commit": "<full hash of the 
-merged commit on main>", "tests": [<the tests' entries from flaky.json>]}`. If a test in the response has the 
-`fix.status` `failed`, it has already failed with your fix, so the flake is not fixed. Tests that are not in 
-`flaky.json` cannot be marked and need no mark.
+https://dashboard.saga-castor.ts.net/labs/test-selection/flaky/fixes for a labs test, or to 
+https://dashboard.saga-castor.ts.net/cfs/test-selection/flaky/fixes for a cfs test, with the JSON body `{"commit": 
+"<full hash of the merged commit on main>", "tests": [<the tests' entries from flaky.json>]}`. If a test in the 
+response has the `fix.status` `failed`, it has already failed with your fix, so the flake is not fixed. Tests that 
+are not in `flaky.json` cannot be marked and need no mark.
 
 If you complete your work and have not solved the flake, add "FAILED TO DEFLAKE" to the FOOTER LINE.
 

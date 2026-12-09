@@ -54,8 +54,8 @@ the session create it itself.
 Before actually spawning a new session in this way, check open PRs and Claude and Codex sessions, and Claude's 
 pending session queue, for existing work in this area, to avoid duplicate efforts. 
 `~/bin/agent-sessions search REGEX` lists the Claude and Codex sessions, archived ones included, whose messages 
-match, and `~/bin/agent-sessions list --all --grep REGEX` those whose titles or summaries do. Look at [the topics 
-board](topics.md) to see if anyone else is working on this.
+match, and `~/bin/agent-sessions list --include-archived --grep REGEX` those whose titles or summaries do. Look at 
+[the topics board](topics.md) to see if anyone else is working on this.
 
 
 ## Codex-specific instructions

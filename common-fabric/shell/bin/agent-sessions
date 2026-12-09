@@ -20,10 +20,12 @@ import json
 import os
 import re
 import shlex
+import shutil
 import sqlite3
 import string
 import subprocess
 import sys
+import textwrap
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, redirect_stdout
 from dataclasses import dataclass, field
@@ -365,11 +367,27 @@ def identifiers(worktrees):
 
 
 def transcripts(session):
+    """The paths of a session's transcripts that exist, newest first. A
+    Codex thread's transcript is at the path its database gives, or, once
+    Codex has compressed it with zstd, at that path with .zst added."""
     if session.kind == "codex":
         path = session.thread.get("rollout_path")
-        return [path] if path else []
+        return [p for p in (path, path + ".zst") if os.path.exists(p)][:1] if path else []
     return [path for cli in session.cli_ids()
             for path in glob.glob(os.path.join(TRANSCRIPTS, "*", cli + ".jsonl"))]
+
+
+def read_transcript(path):
+    """The bytes of a transcript, decompressed if Codex compressed it."""
+    with open(path, "rb") as handle:
+        data = handle.read()
+    if not path.endswith(".zst"):
+        return data
+    # Python has this module from 3.14 on. The hooks that load this file
+    # under whatever Python they find use only the parts that need no
+    # transcripts.
+    import compression.zstd
+    return compression.zstd.decompress(data)
 
 
 def describe(session, full=False):
@@ -693,45 +711,68 @@ def emit(args, value, text):
 
 
 def select(sessions, args):
-    chosen = [s for s in sessions if (args.all or s.current) and s.runs_in(args.harness)]
-    if args.state:
-        chosen = [s for s in chosen if s.parsed.state in args.state]
-    if args.mode:
-        chosen = [s for s in chosen if s.record.get("permissionMode") == args.mode]
-    if args.grep:
-        chosen = [s for s in chosen if args.grep.search(s.text())]
-    return chosen
+    """The sessions that list prints, and that show and transcript pick
+    from: the current ones, the archived ones with --include-archived, and
+    the untitled Codex threads with --include-untitled, narrowed by
+    --harness, --state, --mode and --grep, and ordered by harness, status
+    and title."""
+    chosen = [s for s in sessions if (
+        s.current or (args.include_archived and s.status == "archived")
+        or (args.include_untitled and s.status == "untitled")) and s.runs_in(args.harness)
+        and (not args.state or s.parsed.state in args.state)
+        and (not args.mode or s.record.get("permissionMode") == args.mode)
+        and (not args.grep or args.grep.search(s.text()))]
+    return sorted(chosen, key=lambda s: (s.harness, s.status, s.title))
+
+
+def picked(args, sessions):
+    """The sessions that show and transcript print: with --all, every
+    session that select keeps, and otherwise those of them that a --session
+    or --worktree name picks out, in select's order; and, when a name picks
+    out none, what to say on exiting, or None."""
+    pool = select(sessions, args)
+    if args.all:
+        return pool, None
+    found = {query: find(pool, *query) for query in args.queries}
+    named = {s.id for matches in found.values() for s in matches}
+    chosen = [s for s in pool if s.id in named]
+    missing = ["--%s %s" % query for query, matches in found.items() if not matches]
+    if not missing:
+        return chosen, None
+    hints = [", ".join(missing)]
+    if not args.include_archived:
+        hints.append("--include-archived includes archived sessions")
+    if not args.include_untitled:
+        hints.append("--include-untitled includes untitled Codex threads")
+    narrowing = [option for option, value in (("--harness", args.harness), ("--state", args.state),
+                                              ("--mode", args.mode), ("--grep", args.grep)) if value]
+    if len(narrowing) == 1:
+        hints.append("%s leaves out the sessions that do not match" % narrowing[0])
+    elif narrowing:
+        hints.append("%s and %s leave out the sessions that do not match" % (
+            ", ".join(narrowing[:-1]), narrowing[-1]))
+    return chosen, "agent-sessions: no session matches %s" % "; ".join(hints)
 
 
 def command_list(args, sessions):
-    chosen = select(sessions, args)
-    chosen.sort(key=lambda s: (s.harness, s.status, s.title))
-    facts = [describe(s) for s in chosen]
+    facts = [describe(s) for s in select(sessions, args)]
     emit(args, facts, map(line, facts))
 
 
 def command_show(args, sessions):
-    pool = [s for s in sessions if (args.all or s.current) and s.runs_in(args.harness)]
-    found = {query: find(pool, *query) for query in args.queries}
-    chosen = list(dict.fromkeys(s.id for matches in found.values() for s in matches))
-    by_id = {s.id: s for s in pool}
+    chosen, complaint = picked(args, sessions)
     results = []
-    for sid in chosen:
-        facts = describe(by_id[sid], full=True)
-        facts["lastTurn"], facts["lastTurnWhy"] = last_turn(by_id[sid])
+    for session in chosen:
+        facts = describe(session, full=True)
+        facts["lastTurn"], facts["lastTurnWhy"] = last_turn(session)
         results.append(facts)
     emit(args, results, "\n\n".join("\n".join(
         "%s: %s" % (key, json.dumps(value, ensure_ascii=False)
                     if isinstance(value, (list, dict)) else value)
         for key, value in facts.items() if value not in (None, "", []))
         for facts in results).splitlines())
-    missing = ["--%s %s" % query for query, matches in found.items() if not matches]
-    if missing:
-        hints = (["--all includes archived sessions and untitled Codex threads"]
-                 if not args.all else []) + (
-            ["--harness leaves out the sessions in other harnesses"] if args.harness else [])
-        sys.exit("agent-sessions: no session matches %s" % "; ".join([", ".join(missing)]
-                                                                       + hints))
+    if complaint:
+        sys.exit(complaint)
 
 
 def claim_text(tree):
@@ -910,8 +951,14 @@ def killed_notice(text):
     return bool(CUT_OFF.search(text)) and not HAND_BACK.search(text)
 
 
+def parse_time(text):
+    """An ISO 8601 date or time, in UTC unless it says otherwise."""
+    moment = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    return moment if moment.tzinfo else moment.replace(tzinfo=datetime.timezone.utc)
+
+
 def when(record):
-    return datetime.datetime.fromisoformat(record["timestamp"].replace("Z", "+00:00"))
+    return parse_time(record["timestamp"])
 
 
 def turn_verdict(records, started=None, done=False, earlier=()):
@@ -1043,11 +1090,10 @@ def codex_turn(session, running=codex_started, threads=codex_threads):
     ended is still working when a Codex process that started before it is
     running, and was interrupted otherwise; `running` says when the oldest
     running Codex process started."""
-    path = session.thread.get("rollout_path")
-    if not path or not os.path.exists(path):
+    paths = transcripts(session)
+    if not paths:
         return "unknown", "it has no transcript"
-    with open(path, "rb") as handle:
-        data = handle.read()
+    data = read_transcript(paths[0])
 
     def turns(records):
         return [r for r in records if r.get("type") == "event_msg"
@@ -1086,8 +1132,7 @@ def last_turn(session):
         started / 1000, datetime.timezone.utc)
     paths = transcripts(session)
     for path in paths:
-        with open(path, "rb") as handle:
-            data = handle.read()
+        data = read_transcript(path)
 
         def messages(records):
             return [r for r in conversation(records) if r["type"] in ("user", "assistant")]
@@ -1159,6 +1204,21 @@ def regular_expression(text):
         raise argparse.ArgumentTypeError("%r is not a regular expression: %s" % (text, error))
 
 
+def since(text):
+    """A time for --since, for argparse."""
+    try:
+        return parse_time(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("%r is not an ISO 8601 date or time" % text)
+
+
+def positive(text):
+    """A whole number above 0, for argparse."""
+    if not text.isdigit() or int(text) < 1:
+        raise argparse.ArgumentTypeError("%r is not a whole number above 0" % text)
+    return int(text)
+
+
 def loosened(pattern):
     """A regular expression for ripgrep that matches every line of a
     transcript, as JSON writes it, whose decoded text `pattern` can match.
@@ -1196,23 +1256,140 @@ def loosened(pattern):
     return "".join(out)
 
 
-def written_text(record):
-    """The text of a message that a person typed into a session or that the
-    session's agent wrote, if a transcript record carries one. Tool results,
-    notifications, hook feedback, system reminders, summaries of compacted
-    conversations, messages from other sessions and subagents, and Codex's
-    own records carry none."""
+# The ID of a Claude subagent, which a message that continues the subagent
+# names it by unless the subagent was given a name.
+SUBAGENT_ID = r"a[0-9a-f]{16}"
+# A subagent's report, and a message from another session or a program, with
+# its attributes, as Claude Code delivers them; one record can hold several
+# messages. Then a message from another thread, as Codex delivers it.
+FROM_SUBAGENT = re.compile(r"\s*(?:Another Claude session sent a message:\s*)?<agent-message\b")
+FROM_SESSION = re.compile(r"\s*(?:Another Claude session sent a message:\s*)?"
+                          r"<cross-session-message\b([^>]*)>\n?(.*?)\n?</cross-session-message>",
+                          re.DOTALL)
+ATTRIBUTE = re.compile(r'([\w-]+)="([^"]*)"')
+DELEGATION = re.compile(r"<source_thread_id>([^<]*)</source_thread_id>\s*<input>(.*)</input>",
+                        re.DOTALL)
+REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>\s*", re.DOTALL)
+# The tools with which a session sends a message to another session, with
+# the arguments that name that session and hold the message.
+SENDS = {"SendMessage": ("to", "message"),
+         "mcp__ccd_session_mgmt__send_message": ("session_id", "message"),
+         "send_message_to_thread": ("threadId", "prompt")}
+# The tools with which a Claude session starts or proposes a session, with
+# the argument that holds the new session's brief.
+STARTS = {"mcp__ccd_session__start_session": "prompt",
+          "mcp__ccd_session__hand_off_to_session": "remaining_plan"}
+
+
+def session_call(name, arguments, call):
+    """What tool call `call` sends to another session: ("sent", session,
+    message, call) for a message to a session, named by its ID, its socket
+    or its name; ("started", None, title and brief, call) for a session it
+    starts, or the ID of the card it starts; ("proposed", None, title and
+    brief, call) for a card that proposes one; or nothing, as for a message
+    that continues a subagent by its ID."""
+    if name in SENDS:
+        to, body = SENDS[name]
+        target = arguments.get(to)
+        return [("sent", target, arguments.get(body) or "", call)] if target and not re.fullmatch(
+            SUBAGENT_ID, target) else []
+    if name in STARTS:
+        kind = "proposed" if arguments.get("initiation") in ("offer", "own_initiative") else "started"
+        return [(kind, None, "\n\n".join(filter(None, (
+            arguments.get("title"), arguments.get(STARTS[name]), arguments.get("proposal_id")))),
+            call)]
+    return []
+
+
+def sender(attributes):
+    """Who sent a message from another session, from the attributes of its
+    tag: the session's ID, its socket where the tag gives no ID, the name of
+    the program that sent it, or None when the tag names no sender."""
+    found = dict(ATTRIBUTE.findall(attributes))
+    return found.get("from-session") or found.get("from") or found.get("from-name")
+
+
+def delivered(text, meta):
+    """What a message delivered to a Claude session says: ("received",
+    sender, message, None) for each message it holds from another session,
+    named by its ID, or by its socket where it has no ID, or from a program,
+    named by its name; ("user", None, message, None) for one a person typed;
+    or nothing for one from a subagent, a notification, hook feedback
+    (`meta`), or one that NO_REPLY matches. System reminders are left out of
+    the message."""
+    bare = REMINDER.sub("", text)
+    if FROM_SUBAGENT.match(bare):
+        return []
+    if FROM_SESSION.match(bare):
+        return [("received", sender(found[1]), found[2], None)
+                for found in FROM_SESSION.finditer(bare)]
+    if meta or NO_REPLY.match(bare) or "<task-notification>" in bare:
+        return []
+    return [("user", None, bare, None)]
+
+
+def said(record):
+    """What a transcript record says between a session, its user and other
+    sessions, as (kind, other session or None, text, ID of the Claude tool
+    call that says it or None): "user" for a message a person typed, "agent"
+    for one the session's agent wrote, "received" for one from another
+    session, and "sent", "started" or "proposed" for what session_call finds
+    in a tool call that did not fail. Tool results, notifications, hook
+    feedback, system reminders, summaries of compacted conversations,
+    subagents' messages, and Codex's own records say nothing. A message
+    delivered in the middle of a Claude turn is recorded as an attachment."""
     kind = record.get("type")
-    if kind == "assistant" and not record.get("isSidechain"):
-        return message_text(record)
-    if kind == "user" and not (record.get("isSidechain") or record.get("isMeta")
-                               or record.get("isCompactSummary")):
-        text = message_text(record)
-        return "" if NO_REPLY.match(text) or "<task-notification>" in text else text
-    item = (record.get("payload") or {}).get("item") or {}
+    if record.get("isSidechain") or record.get("isCompactSummary"):
+        return []
+    if kind == "assistant":
+        return [("agent", None, message_text(record), None)] + [
+            found for block in blocks(record) if block.get("type") == "tool_use"
+            for found in session_call(block.get("name"), block.get("input") or {}, block["id"])]
+    if kind == "user" or kind == "attachment" and (
+            record.get("attachment") or {}).get("type") == "queued_command":
+        return delivered(delivered_text(record), record.get("isMeta"))
+    payload = record.get("payload") or {}
+    item = payload.get("item") or {}
     if item.get("type") in ("UserMessage", "AgentMessage"):
-        return content_text(item.get("content"))
-    return ""
+        return [("user" if item["type"] == "UserMessage" else "agent", None,
+                 content_text(item.get("content")), None)]
+    if item.get("type") == "McpToolCall" and item.get("status") != "failed":
+        return session_call(item.get("tool"), item.get("arguments") or {}, None)
+    if item.get("type") == "FunctionCallOutput" and item.get("name") == "send_message_to_thread":
+        found = DELEGATION.search(content_text(item.get("output")))
+        return [("received", found[1], found[2], None)] if found else []
+    return []
+
+
+def written_text(record):
+    """The text of the messages that a person typed into a session or that
+    the session's agent wrote, if a transcript record carries any."""
+    return "\n".join(text for kind, _, text, _ in said(record) if kind in ("user", "agent"))
+
+
+def spoken(session):
+    """What a session's transcripts say (see said), oldest first, as (time,
+    kind, other session or None, text), leaving out Claude tool calls whose
+    result is an error and messages to the subagents the session named.
+    Each transcript of a Claude session repeats the records of the
+    transcripts before it, with the same uuid, so each record counts once."""
+    seen, found, failed, subagents = set(), [], set(), set()
+    for path in transcripts(session):
+        data = read_transcript(path)
+        for record in split_tail(data, len(data))[1]:
+            uuid = record.get("uuid")
+            if uuid and uuid in seen:
+                continue
+            seen.add(uuid)
+            failed |= {result["tool_use_id"] for result in tool_results(record)
+                       if result.get("is_error")}
+            subagents |= {(block.get("input") or {}).get("name") for block in blocks(record)
+                          if block.get("type") == "tool_use" and block.get("name") == "Agent"}
+            found += [(record.get("timestamp") or "", *message) for message in said(record)
+                      if message[2].strip()]
+    return sorted([(stamp, kind, other, text) for stamp, kind, other, text, call in found
+                   if call not in failed and not (kind == "sent" and other in subagents)],
+                  key=lambda message: message[0])
 
 
 def command_search(args, sessions):
@@ -1220,9 +1397,10 @@ def command_search(args, sessions):
     expression matches, ignoring case, newest match first. ripgrep finds the
     lines of the transcripts that match anywhere, and only those lines are
     decoded, to keep the matches in messages that a person or an agent
-    wrote."""
+    wrote. A record that a later transcript of the same session repeats
+    counts once."""
     pattern = args.regex
-    by_path = {}
+    by_path, seen = {}, set()
     for session in sessions:
         if session.runs_in(args.harness):
             for path in transcripts(session):
@@ -1230,9 +1408,13 @@ def command_search(args, sessions):
     roots = [root for root, harness in [(TRANSCRIPTS, "claude")] + [
         (folder, "codex") for folder in CODEX_TRANSCRIPTS]
         if os.path.isdir(root) and wanted(args.harness, harness)]
+    if any(path.endswith(".zst") for path in by_path) and not shutil.which("zstd"):
+        sys.exit("agent-sessions: search needs the zstd command to read the transcripts "
+                 "that Codex compressed")
     found = {}
     with subprocess.Popen(["rg", "--null", "--no-heading", "--with-filename",
-                           "--no-line-number", "--ignore-case", "--glob", "*.jsonl",
+                           "--no-line-number", "--ignore-case", "--search-zip",
+                           "--glob", "*.jsonl", "--glob", "*.jsonl.zst",
                            "--glob", "!**/subagents/**", "--regexp", loosened(pattern.pattern), *roots],
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE) as rg:
         for row in rg.stdout:
@@ -1246,7 +1428,9 @@ def command_search(args, sessions):
                 continue  # a line still being written
             text = written_text(record)
             match = pattern.search(text)
-            if match:
+            key = (session.id, record.get("uuid"))
+            if match and not (key[1] and key in seen):
+                seen.add(key)
                 hits = found.setdefault(session.id, [session, 0, "", ""])
                 hits[1] += 1
                 if record.get("timestamp", "") >= hits[2]:
@@ -1266,6 +1450,41 @@ def command_search(args, sessions):
          + (["and %d more sessions; --limit 0 lists them all" % (len(hits) - len(shown))]
             if len(hits) > len(shown) else [])
          or ["no session's messages match"])
+
+
+# How the text output introduces each kind of message, given the other
+# session's label.
+SPEAKERS = {"user": "user", "agent": "agent", "received": "from {}", "sent": "agent to {}",
+            "started": "agent started a session", "proposed": "agent proposed a session"}
+
+
+def command_transcript(args, sessions):
+    """For each session that `picked` chooses, what it, its user and other
+    sessions said to each other (see said), oldest first, with --since,
+    --last and --width applied."""
+    chosen, complaint = picked(args, sessions)
+    labels = {i: s.label() for s in sessions for i in [s.id, *s.cli_ids()]}
+
+    def cut(text):
+        text = text.strip()
+        return text[:args.width].rstrip() + "…" if args.width and len(text) > args.width else text
+
+    def messages(session):
+        found = [(stamp, kind, other, cut(text)) for stamp, kind, other, text in spoken(session)
+                 if not args.since or stamp and parse_time(stamp) >= args.since]
+        return found[-args.last:] if args.last else found
+    results = [(session, transcripts(session), messages(session)) for session in chosen]
+    emit(args, [{**session.reference, "title": session.title, "transcripts": paths, "messages": [
+        {"time": stamp, "kind": kind, "session": other, "text": text}
+        for stamp, kind, other, text in found]} for session, paths, found in results],
+         [row for session, paths, found in results for row in [session.label() + "\n"] + ([
+             "%s %s:\n%s\n" % (stamp[:16] + "Z", SPEAKERS[kind].format(
+                 labels.get(other, other or "a session that the transcript does not name")),
+                               textwrap.indent(text, "  "))
+             for stamp, kind, other, text in found] or ["no messages\n" if paths
+                                                       else "no transcript\n"])])
+    if complaint:
+        sys.exit(complaint)
 
 
 def git(directory, *arguments):
@@ -1384,15 +1603,24 @@ def command_free(args, sessions):
         for tree in found] or ["no free %s worktrees" % args.repository])
 
 
-def options(default, everything):
-    """--json, and, for the commands that list sessions, --all, which may come
-    before a command's name or after it."""
+# The commands that select sessions as list does (see select), and of them,
+# those that pick sessions out by name (see picked).
+SELECTING = ("list", "show", "transcript")
+PICKING = ("show", "transcript")
+
+
+def options(default, selecting):
+    """--json, and, for the commands that select sessions as list does,
+    --include-archived and --include-untitled, which may come before a
+    command's name or after it."""
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--json", action="store_true", default=default,
                         help="print JSON rather than text")
-    if everything:
-        parser.add_argument("--all", action="store_true", default=default,
-                            help="include archived sessions and untitled Codex threads")
+    if selecting:
+        parser.add_argument("--include-archived", action="store_true", default=default,
+                            help="include archived sessions and threads")
+        parser.add_argument("--include-untitled", action="store_true", default=default,
+                            help="include Codex threads that have no title")
     return parser
 
 
@@ -1401,14 +1629,28 @@ def main(argv=None):
         prog="agent-sessions", description=__doc__.split("\n\n")[0],
         parents=[options(False, True)])
     parser.set_defaults(run=command_list, state=None, mode=None, grep=None, mermaid=False,
-                        queries=[], harness=None)
+                        queries=[], harness=None, all=False, command="list")
     subparsers = parser.add_subparsers()
 
     def command(name, run, text):
         sub = subparsers.add_parser(name, help=text,
-                                    parents=[options(argparse.SUPPRESS,
-                                                     name in ("list", "show"))])
-        sub.set_defaults(run=run)
+                                    parents=[options(argparse.SUPPRESS, name in SELECTING)])
+        sub.set_defaults(run=run, command=name)
+        if name in SELECTING:
+            states(sub, "--state", "only sessions in these states, e.g. 📚", nargs="+")
+            harness(sub, "only sessions in this harness")
+            sub.add_argument("--mode", help="only sessions in this permission mode")
+            sub.add_argument("--grep", metavar="REGEX", type=regular_expression, help=(
+                "only sessions whose current or earlier titles, last-turn summary, "
+                "or first Codex message match, ignoring case"))
+        if name in PICKING:
+            for namespace, help_text in NAMESPACES.items():
+                sub.add_argument("--" + namespace, dest="queries", action="append",
+                                 metavar="WORKTREE" if namespace == "worktree" else "ID",
+                                 type=name_in(namespace), help=help_text)
+            sub.add_argument("--all", action="store_true", help=(
+                "every session that list prints with the same options, rather than "
+                "those that --session and --worktree name"))
         return sub
 
     def harness(sub, text, choices=HARNESS_CHOICES):
@@ -1419,20 +1661,8 @@ def main(argv=None):
     def states(sub, option, text, **more):
         sub.add_argument(option, action="extend", metavar="STATE", help=(
             text + "; name several after it, or give it more than once"), **more)
-    listing = command("list", command_list, "one line per session (the default)")
-    states(listing, "--state", "only sessions in these states, e.g. 📚", nargs="+")
-    harness(listing, "only sessions in this harness")
-    listing.add_argument("--mode", help="only sessions in this permission mode")
-    listing.add_argument("--grep", metavar="REGEX", type=regular_expression, help=(
-        "only sessions whose current or earlier titles, last-turn summary, "
-        "or first Codex message match, ignoring case"))
-    show = command("show", command_show, "everything about the sessions that "
-                   "IDs or worktrees name")
-    for namespace, text in NAMESPACES.items():
-        show.add_argument("--" + namespace, dest="queries", action="append",
-                          metavar="WORKTREE" if namespace == "worktree" else "ID",
-                          type=name_in(namespace), help=text)
-    harness(show, "only sessions in this harness")
+    command("list", command_list, "one line per session (the default)")
+    command("show", command_show, "everything about the sessions that IDs or worktrees name")
     trees = command("worktrees", command_worktrees, "each claimed worktree, who "
                     "holds it, and what is stacked on it")
     trees.add_argument("query", nargs="*", help="only these worktrees")
@@ -1468,14 +1698,26 @@ def main(argv=None):
     search.add_argument("--limit", type=int, default=20,
                         help="list at most this many sessions, newest match first "
                         "(default 20; 0 lists them all)")
+    transcript = command("transcript", command_transcript, "what the sessions that IDs or "
+                         "worktrees name, their users and other sessions said to each "
+                         "other, oldest first")
+    transcript.add_argument("--since", type=since, metavar="TIME", help=(
+        "only messages from this ISO 8601 date or time on, in UTC unless it "
+        "says otherwise, e.g. 2026-12-09T18:00"))
+    transcript.add_argument("--last", type=positive, metavar="N",
+                            help="only the last N messages")
+    transcript.add_argument("--width", type=positive, metavar="CHARACTERS",
+                            help="cut each message to this many characters")
     graph = command("graph", command_graph, "which sessions are stacked on which")
     graph.add_argument("--mermaid", action="store_true",
                        help="print a Mermaid flowchart")
     args = parser.parse_args(argv)
-    if args.all and args.run not in (command_list, command_show):
-        parser.error("--all applies only to list and show")
-    if args.run is command_show and not args.queries:
-        parser.error("show needs at least one of %s" % ", ".join("--" + n for n in NAMESPACES))
+    if (args.include_archived or args.include_untitled) and args.command not in SELECTING:
+        parser.error("--include-archived and --include-untitled apply only to list, show "
+                     "and transcript")
+    if args.command in PICKING and bool(args.all) == bool(args.queries):
+        parser.error("%s needs either --all or at least one of --session, --worktree"
+                     % args.command)
     if args.json and args.mermaid:
         parser.error("--mermaid and --json cannot be used together")
     args.run(args, load_sessions())

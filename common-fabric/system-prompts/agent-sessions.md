@@ -3,18 +3,21 @@
 `~/bin/agent-sessions` answers questions about the Claude and Codex sessions on this machine from the files those
 programs keep on disk, in one command, without the desktop app's session-management tools. Use it to find which
 session holds a worktree, what state a session is in, which sessions are stacked on which, what permission mode
-another session is in, where a session's transcript is, which sessions mentioned something, which worktrees no
-session uses, and which sessions to wake up. Its `check` command also finds git repositories whose automatic
-maintenance has stopped because of a stale lock, and repositories that a filtered fetch turned into partial clones.
-It changes nothing but its own cache.
+another session is in, where a session's transcript is, what a session and its user said to each other, which
+sessions mentioned something, which worktrees no session uses, and which sessions to wake up. Its `check` command
+also finds git repositories whose automatic maintenance has stopped because of a stale lock, and repositories that a
+filtered fetch turned into partial clones. It changes nothing but its own cache.
 
 ```sh
 agent-sessions                         # one line per current session
 agent-sessions list --harness codex    # only Codex threads
-agent-sessions list --all --grep 'jinja|terraform'
+agent-sessions list --include-archived --grep 'jinja|terraform'
 agent-sessions show --worktree VB      # the sessions that claim labs VB
 agent-sessions show --session 8eb1a0c3 # a session, by its ID or the start of it
+agent-sessions show --all --state 📚   # everything about each stacked session
 agent-sessions search 'prune.*cache'   # the sessions whose messages mention it
+agent-sessions transcript --session 8eb1a0c3 --last 20 --width 2000  # what it said
+agent-sessions transcript --all --harness claude --since 2026-12-09 --width 500
 agent-sessions worktrees               # each claimed worktree and its holders
 agent-sessions check                   # conflicting claims, stale git locks, partial clones
 agent-sessions free labs               # labs worktrees that no session uses
@@ -22,25 +25,27 @@ agent-sessions wake                    # sessions to wake up or tell to reorient
 agent-sessions graph --mermaid         # which sessions are stacked on which
 ```
 
-Every command takes `--json`, which prints the same facts as JSON. `list` and `show` also take `--all`, which
-includes archived sessions and Codex threads without a title. These options can go before or after the command's
-name.
+Every command takes `--json`, which prints the same facts as JSON. `list`, `show` and `transcript` also take
+`--include-archived`, which includes archived sessions and threads, and `--include-untitled`, which includes
+Codex threads without a title that are not archived. These options can go before or after the command's name.
 
 Each session runs in a harness: `claude-desktop` for a Claude session the desktop app started, whose ID starts with
 `local_`; `claude-cli` for a Claude session started from a terminal, whose ID is its Claude Code session's; and
 `codex` for a Codex thread. Output names each session by its harness and ID, as in
-`claude-desktop local_8eb1a0c3-…`, and puts its title in quotation marks. `list`, `show`, `search`, `free` and
-`wake` take `--harness`, which keeps only that harness; `--harness claude` stands for both of Claude's, and the
-option can be given more than once.
+`claude-desktop local_8eb1a0c3-…`, and puts its title in quotation marks. `list`, `show`, `transcript`, `search`,
+`free` and `wake` take `--harness`, which keeps only that harness; `--harness claude` stands for both of Claude's,
+and the option can be given more than once.
 
 ## Commands
 
-`list` (the default) prints one line per session: its status, harness, ID, title, and, where it has them, its
-permission mode and model. `--state`, `--mode`, `--grep` and `--harness` narrow the list. `--grep` takes a regular
-expression and matches it, ignoring case, against the session's title, its earlier titles, the desktop app's
-summary of its last turn, and a Codex thread's first message.
+`list` (the default) prints one line per session, ordered by harness, status and title: its status, harness, ID,
+title, and, where it has them, its permission mode and model. `--state`, `--mode`, `--grep` and `--harness` narrow
+the list. `--grep` takes a regular expression and matches it, ignoring case, against the session's title, its
+earlier titles, the desktop app's summary of its last turn, and a Codex thread's first message.
 
-`show` prints everything the tool knows about each session that a name picks out. There are two kinds of name:
+`show` prints everything the tool knows about each session that a name picks out, or, with `--all`, about each
+session that `list` prints when given the same options. It takes the same options as `list`, which narrow the
+sessions that the names pick out as they narrow the list. There are two kinds of name:
 
 - `--session ID`: a session's ID, or the start of one: a Claude desktop session's ID (with or without `local_`),
   the ID of any Claude Code session that ran it, which names its transcript file, or a Codex thread's ID;
@@ -48,24 +53,68 @@ summary of its last turn, and a Codex thread's first message.
   `contraptions`, `fishfood`, or, for a main worktree, the repository's name, such as `labs`), as `labs VB`, or as a
   path, which picks out the sessions that claim the worktree and the sessions stacked on it.
 
-Each option can be given more than once, and `show` prints every session that any of the names picks out. With
-`--harness`, a name picks out only the sessions in that harness, so a name that picks out only sessions in other
-harnesses picks out none. `show` exits with status 1, after printing what it found, if a name picks out none. The
-facts include the session's permission mode, model, working directory, process ID and status, the session that
+Each option can be given more than once, and `show` prints every session that any of the names picks out, in the
+order `list` would print them. `--all` cannot be given with names. A name picks out only the sessions that `list`
+would print, so with `--harness claude` a Codex thread's ID picks out none, and an archived session's ID picks out
+none without `--include-archived`. `show` exits with status 1, after printing what it found, if a name picks out
+none. The facts include the session's permission mode, model, working directory, process ID and status, the session that
 started it, its earlier titles, its pending cards, the desktop app's summary of its last turn, the paths of its
 transcripts, and how its last turn ended (see `wake`).
 
 `search REGEX` lists the sessions, archived ones included, in whose messages a regular expression matches, ignoring
-case. The messages are those that a person typed into the session and those that the session's agent wrote; tool
-results, notifications, hook feedback, system reminders, summaries of compacted conversations, and messages from
-other sessions and from subagents are left out. Each line gives the time of the newest match, the session's status,
-the session, the number of its messages that match, and the text around the newest match. Put the alternatives in
-one pattern rather than searching once for each: other wordings, as in
+case. The messages are those that a person typed into the session, including those typed while the session was
+working, and those that the session's agent wrote; tool results, notifications, hook feedback, system reminders,
+summaries of compacted conversations, and messages from other sessions, from programs such as `send-pr` that send
+messages the way sessions do, and from subagents are left out. A Claude desktop session that restarted has a
+transcript for each Claude Code session that ran it, and each transcript repeats the records of the ones before it;
+a repeated message counts once. Each line gives the time of the newest match, the session's status, the session,
+the number of its messages that match, and the text around the newest match. Put the alternatives in one pattern
+rather than searching once for each: other wordings, as in
 `remov\w* .{0,20}variables|variables .{0,30}(deleted|obsolete)`, and several things at once, as in
 `pull/(8535|8566|8555)`. A pattern matches words, not meanings, so think of the words the session would have used.
 It lists the 20 sessions with the newest matches; `--limit N` changes that, and `--limit 0` lists them all. It
 searches the transcripts of every session this tool knows of in seconds, with ripgrep (`rg`) finding the lines that
 could match, so it needs ripgrep.
+
+`transcript` prints what sessions, their users and other sessions said to each other, as plain text. It picks the
+sessions exactly as `show` does, with the same names, `--all` and other options, and exits with status 1 in the
+same way. For each session, it prints the session's title and name on a line of their own, then the session's
+messages, oldest first, or `no messages`. A Claude desktop session's transcripts from before each restart are read
+too. Each message starts with a line giving its time in UTC and who said it:
+
+- `user`: a message that a person typed into the session;
+- `agent`: a message that the session's agent wrote;
+- `from SENDER`: a message from another session, or from a program such as `send-pr` that sends messages the way
+  sessions do;
+- `agent to SESSION`: a message the agent sent to another session, with `SendMessage` or the desktop app's
+  `send_message` tool, or Codex's `send_message_to_thread`, unless the tool reported that it failed;
+- `agent started a session`: a session the agent started, with the title and brief it gave, or the ID of the card
+  proposing a session that it started;
+- `agent proposed a session`: a card on which the agent proposed a session, with the title and brief it gave.
+
+SENDER and SESSION are what the transcript names the other side by: a session's ID where it gives one, and otherwise
+its socket (`uds:/tmp/cc-socks/…`), the name it goes by in `SendMessage`, or the program's name. A session this
+tool knows is shown with its title, as elsewhere. One record of a Claude transcript can hold several messages from
+other sessions; each is shown on its own.
+
+`user` and `agent` are the messages that `search` searches. The other kinds are what `search` leaves out as messages
+from other sessions and programs, and what the agent sent to other sessions; they show how sessions relate. The
+transcript leaves out everything else that `search` leaves out, including reports from subagents, messages the
+agent sent to continue a subagent (named by its ID, or by the name the session gave it when it started it), and the
+agent's other tool calls. It removes system reminders from a message that has other text; `search` does not search
+those reminders either. The tool knows of no Codex tool that starts a thread, so a Codex thread has no `started` or
+`proposed` messages.
+
+- `--since TIME` keeps the messages from an ISO 8601 date or time on, such as `2026-12-09` or `2026-12-09T18:00`,
+  in UTC unless the time says otherwise, as in `2026-12-09T10:00-08:00`.
+- `--last N` keeps each session's last N messages, after `--since`.
+- `--width CHARACTERS` cuts each message to that many characters, and ends a message it cut with `…`.
+
+With `--json`, it prints a list with an object for each session: its `harness`, `id` and `title`, the paths of its
+`transcripts`, and its `messages`. Each message is an object with its `time` as the transcript gives it, its `kind`
+(`user`, `agent`, `received`, `sent`, `started` or `proposed`), the other `session` for `received` and `sent`, named
+as in the text but without a title (null for the other kinds and for a message that names no sender), and its
+`text`.
 
 `worktrees` prints each worktree that a session claims or a pending card names, its path, whether it exists, which
 sessions hold it, which sessions with no running process claim it, which cards name it, and which sessions are
@@ -136,13 +185,14 @@ for it ends with
 has `exists` true. `free` exits with an error when it needs git's list of worktrees and git cannot give it.
 
 `wake` does the reading that [the waking-up instructions](wake_up.md) ask for when someone says to wake everyone
-up. It lists the current sessions (see `--all`) whose last turn was interrupted (`wake`), and those whose last turn
-was not interrupted and that have been idle for more than 12 hours (`reorient`). Each line of a Claude session
-gives its permission mode, which must match the sender's own before a Claude session sends it a message. A session
-whose last turn cannot be read, usually because it has no transcript, is listed as `unknown`. A Claude session
-whose folder no longer exists is listed as `unreachable`, since the app does not deliver messages to it. A session
-that is working is left out: a Claude session whose process says it is busy, or a Codex thread whose turn has not
-ended and started after the oldest running Codex process.
+up. It lists the current sessions, those that `list` prints without `--include-archived` or `--include-untitled`,
+whose last turn was interrupted (`wake`), and those whose last turn was not interrupted and that have been idle for
+more than 12 hours (`reorient`). Each line of a Claude session gives its permission mode, which must match the
+sender's own before a Claude session sends it a message. A session whose last turn cannot be read, usually because
+it has no transcript, is listed as `unknown`. A Claude session whose folder no longer exists is listed as
+`unreachable`, since the app does not deliver messages to it. A session that is working is left out: a Claude
+session whose process says it is busy, or a Codex thread whose turn has not ended and started after the oldest
+running Codex process.
 
 - `--idle HOURS` changes how long a session must have been idle to be told to reorient.
 - When neither `--state` nor `--skip-state` is given, paused sessions (⏸️) are left out. `--state STATE` keeps
@@ -211,7 +261,9 @@ by another name the repository goes by (`web`), ignoring case. A title that star
 - Claude Code's transcripts are in `~/.claude/projects/*/<id>.jsonl`, named after the Claude Code session ID,
   which the desktop app's file records as `cliSessionId` (and `priorCliSessionIds` after a restart).
 - Codex keeps its threads in the `threads` table of `~/.codex/state_<n>.sqlite`, with the path of each thread's
-  transcript.
+  transcript. Codex compresses the transcripts of older threads with zstd, adding `.zst` to that path; the tool
+  reads either. `search` has ripgrep decompress them, which needs the `zstd` command; without it, a search whose
+  sessions include such a transcript fails.
 
 The desktop app's files total about 250 MB, almost all of it the configuration of remote tool servers. The tool
 keeps the fields it uses in `~/Library/Caches/agent-sessions/desktop.json`, and reads a file again only when its

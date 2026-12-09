@@ -52,11 +52,12 @@ A hook, `hooks/message-mode-gate.py`, blocks a send to a session in another mode
 to what. Do as it says, then send the message again.
 
 `list_sessions` and `get_session` report `permissionMode` only for this session and sessions it started. For any 
-other session, run `~/bin/agent-sessions show --all --session ID`, where ID is the session's ID or the start of it, 
-with or without `local_`. That prints the mode the desktop app last saved (`default`, `acceptEdits`, `plan`, `auto` 
-or `bypassPermissions`). Use it rather than inferring the mode from a transcript or reading the app's session 
-files. `~/bin/agent-sessions list --mode MODE` lists the sessions in one mode, and 
-[agent-sessions](agent-sessions.md) answers other questions about sessions. `set_session_permission_mode` can then 
+other session, run `~/bin/agent-sessions show --include-archived --include-untitled --session ID`, where ID is 
+the session's ID or the start of it, with or without `local_`. That prints the mode the desktop app last saved 
+(`default`, `acceptEdits`, `plan`, `auto` or `bypassPermissions`). Use it rather than inferring the mode from a 
+transcript or reading the app's session files. `~/bin/agent-sessions list --mode MODE` lists the sessions in one 
+mode, and [agent-sessions](agent-sessions.md) answers other questions about sessions. `set_session_permission_mode` 
+can then 
 change any session's mode. Lowering a mode to `auto`, such as from `bypassPermissions`, needs no approval card. 
 Lowering another session's mode below `auto` may ask the user first. Never try to raise a mode, as that will block 
 your progress while waiting for user confirmation.

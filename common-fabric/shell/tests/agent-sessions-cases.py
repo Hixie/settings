@@ -16,6 +16,7 @@ they end with the cases however the cases end.
 
 import argparse
 import atexit
+import compression.zstd
 import contextlib
 import datetime
 import glob
@@ -32,6 +33,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(os.path.dirname(TESTS), "bin", "agent-sessions")
@@ -127,6 +129,35 @@ def monitor_event(task, minutes_ago=2):
 
 
 FINISHED = [user("do it"), assistant("done")]
+
+
+def delegation(source, text):
+    """A message from another Codex thread, as Codex delivers it."""
+    return ("<codex_delegation>\n  <source_thread_id>%s</source_thread_id>\n  "
+            "<input>%s</input>\n</codex_delegation>" % (source, text))
+
+
+DELEGATION = delegation(uuid(77), "yes, in the north")
+# A Codex thread that sends a message to another thread and receives one,
+# which Codex records both as an event and as a response item. A subagent's
+# thread starts with copies of its parent's response items, so a response
+# item alone is not a message to the thread.
+CODEX_TALKS = {"said": "count the okapis", "replied": "the okapis are counted", "extra": [
+    ("response_item", {"type": "function_call_output", "name": "send_message_to_thread",
+                       "output": delegation(uuid(79), "copied from the parent")}),
+    ("event_msg", {"type": "item_completed", "item": {
+        "type": "McpToolCall", "server": "codex_app", "tool": "send_message_to_thread",
+        "arguments": {"threadId": uuid(78), "prompt": "are you counting okapis?"}}}),
+    ("event_msg", {"type": "item_completed", "item": {
+        "type": "McpToolCall", "server": "codex_app", "tool": "send_message_to_thread",
+        "status": "failed", "arguments": {"threadId": uuid(78), "prompt": "never arrived"}}}),
+    ("event_msg", {"type": "item_completed", "item": {
+        "type": "McpToolCall", "server": "codex_app", "tool": "set_thread_title",
+        "arguments": {"title": "🧱 okapis"}}}),
+    ("response_item", {"type": "function_call_output", "name": "send_message_to_thread",
+                       "namespace": "codex_app", "output": DELEGATION}),
+    ("event_msg", {"type": "item_completed", "item": {
+        "type": "FunctionCallOutput", "name": "send_message_to_thread", "output": DELEGATION}})]}
 KILLED_NOTICE = ("<task-notification>\n<task-id>bw1</task-id>\n<status>killed</status>\n"
                  "</task-notification>")
 
@@ -177,20 +208,38 @@ def running(n, title, cwd=None, status="idle", records=FINISHED, **fields):
     return sid
 
 
-def rollout(tid, ending, hours_ago, said=None, replied=None):
+def tool_calls(text, minutes_ago, *calls, **extra):
+    """An agent's message that also calls tools, given as (name, input)."""
+    record = assistant(text, minutes_ago=minutes_ago, **extra)
+    record["message"]["content"] += [{"type": "tool_use", "id": "%s-%d" % (extra.get("uuid"), index),
+                                      "name": name, "input": arguments}
+                                     for index, (name, arguments) in enumerate(calls)]
+    return record
+
+
+def cross_session(sender, text):
+    """A message from another Claude session, as Claude Code delivers it."""
+    return ('Another Claude session sent a message:\n<cross-session-message from="%s" '
+            'from-name="a title">\n%s\n</cross-session-message>' % (sender, text))
+
+
+def rollout(tid, ending, hours_ago, said=None, replied=None, extra=()):
     """A Codex thread's transcript, whose last turn ends with `ending`
-    `hours_ago`, and in which the user said `said` and the agent replied
-    `replied`, if given."""
+    `hours_ago`, and in which the user said `said`, then `extra` records
+    happened, given as (type, payload), and then the agent replied
+    `replied`."""
     path = os.path.join(HOME, ".codex", "sessions", tid + ".jsonl")
-    events = [{"type": "task_started"}, {"type": "item_completed", "item": {
-        "type": "UserMessage", "content": [{"type": "text", "text": said or "go"}]}},
-        {"type": "item_completed", "item": {"type": "AgentMessage", "content": [
-            {"type": "Text", "text": replied or "done"}]}}, {"type": ending}]
+    events = [("event_msg", event) for event in (
+        {"type": "task_started"}, {"type": "item_completed", "item": {
+            "type": "UserMessage", "content": [{"type": "text", "text": said or "go"}]}})]
+    events += [*extra, ("event_msg", {"type": "item_completed", "item": {
+        "type": "AgentMessage", "content": [{"type": "Text", "text": replied or "done"}]}}),
+        ("event_msg", {"type": ending})]
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as handle:
-        handle.writelines(json.dumps({"timestamp": stamp(hours_ago * 60 + 3 - index),
-                                      "type": "event_msg", "payload": event}) + "\n"
-                          for index, event in enumerate(events))
+        handle.writelines(json.dumps({"timestamp": stamp(hours_ago * 60 + len(events) - 1 - index),
+                                      "type": kind, "payload": event}) + "\n"
+                          for index, (kind, event) in enumerate(events))
     return path
 
 
@@ -387,6 +436,71 @@ def build():
     ids["terminal-1"], ids["terminal-2"] = uuid(1019), uuid(1020)
     transcript(uuid(3024), [user("go"), assistant("running", stop="tool_use")])
     transcript(uuid(4024), FINISHED)
+    # A session that talks to other sessions and restarted once. Its newer
+    # transcript repeats all but the first of the older one's records.
+    ids["talker"] = desktop(55, "🧱 Talks to sessions", cliSessionId=uuid(2055),
+                            priorCliSessionIds=[uuid(3055)])
+    peer = ids["vb"]
+    older = [
+        user("first, a word about giraffes", 61, uuid="g0"),
+        user("<system-reminder>a reminder about giraffes</system-reminder>\n"
+             "please map the giraffes", 60, uuid="g1"),
+        tool_calls("mapping the giraffes", 59,
+                   ("SendMessage", {"to": peer, "message": "are you mapping giraffes too?"}),
+                   ("SendMessage", {"to": "a1b2c3d4e5f6a7b8c", "message": "subagent, go on"}),
+                   uuid="g2"),
+        user(cross_session(peer, "no, only okapis"), 58, isMeta=True, uuid="g3"),
+        {**hand_back("a1b2c3d4e5f6a7b8c", 57), "uuid": "g4"}]
+    newer = [
+        # A program's message, and messages from sessions named by socket,
+        # with and without the session's ID.
+        {**absorbed(user('<cross-session-message from-name="send-pr" from-mode="prompting">\n'
+                         "review the giraffe PR\n</cross-session-message>"), 45), "uuid": "g12"},
+        user("<system-reminder>a reminder</system-reminder>\nAnother Claude session sent a "
+             'message:\n<cross-session-message from="uds:/tmp/cc-socks/76449.sock" '
+             'from-session="%s" from-name="a title" from-mode="prompting">\nthe fence is down\n'
+             "</cross-session-message>" % ids["va"], 44, isMeta=True, uuid="g13"),
+        user(cross_session("uds:/tmp/cc-socks/5.sock", "who holds VB?"), 43, isMeta=True,
+             uuid="g14"),
+        tool_calls("asking around", 42,
+                   ("SendMessage", {"to": "uds:/tmp/cc-socks/2.sock", "message": "fence status?"}),
+                   ("SendMessage", {"to": "VG: 🧱 Terminal two", "message": "count with me"}),
+                   ("mcp__ccd_session__start_session", {"proposal_id": "task_1cee9098"}),
+                   uuid="g15"),
+        # Two messages in one record; a named subagent's reports, between
+        # turns and in the middle of one; a message to that subagent; and a
+        # message that failed to send.
+        user(cross_session(peer, "first of two") + "\n" + cross_session(ids["va"], "second of two"),
+             41, isMeta=True, uuid="g16"),
+        tool_calls("calling the duck", 41, ("Agent", {"name": "duck", "prompt": "quack"}),
+                   ("SendMessage", {"to": "duck", "message": "quack louder"}),
+                   ("SendMessage", {"to": peer, "message": "lost in the post"}), uuid="g17"),
+        user([{"type": "tool_result", "tool_use_id": "g17-2", "is_error": True,
+               "content": "no such session"}], 41, uuid="g18"),
+        user('Another Claude session sent a message:\n<agent-message from="duck">\nthe duck '
+             "reports\n</agent-message>", 41, isMeta=True, uuid="g19"),
+        {**absorbed(user('<agent-message from="rv-eval-parrot">\nthe parrot reports\n'
+                         "</agent-message>"), 41), "uuid": "g20"},
+        user("Another Claude session sent a message:\n<cross-session-message>\nfrom nobody\n"
+             "</cross-session-message>", 41, isMeta=True, uuid="g21"),
+        {**absorbed(user("also count the giraffe calves"), 40), "uuid": "g5"},
+        {**absorbed(user(cross_session(peer, "the calves are in the east")), 39), "uuid": "g6"},
+        tool_calls("starting a counter", 38,
+                   ("mcp__ccd_session__start_session", {
+                       "initiation": "user_asked", "title": "VG: 🧱 Count giraffe calves",
+                       "prompt": "Count the calves."}),
+                   ("mcp__ccd_session__start_session", {
+                       "initiation": "own_initiative", "title": "🐞 Mend the fence",
+                       "prompt": "Mend the fence."}),
+                   ("mcp__ccd_session_mgmt__set_session_title", {
+                       "session_id": "self", "title": "🧱 giraffe counting"}), uuid="g7"),
+        user([{"type": "tool_result", "tool_use_id": "g7-0", "content": "giraffe started"}], 37,
+             uuid="g8"),
+        {**notice("a1b2c3d4e5f6a7b8c", 36), "uuid": "g9"},
+        user("<bash-input>giraffes</bash-input>", 36, uuid="g10"),
+        assistant("the giraffes are mapped", minutes_ago=35, uuid="g11")]
+    transcript(uuid(3055), older)
+    transcript(uuid(2055), older[1:] + newer)
     # A second process naming the same session as the first.
     process(1, ids["vb"], "VB: 🟠 #10235 Highlight Jinja templates",
             os.path.join(HOME, "dev", "commonfabric"))
@@ -408,10 +522,10 @@ def build():
                      "created_at_ms INTEGER, reasoning_effort TEXT)")
     database.executemany("INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
         (tid, "/w", name, archived, source,
-         rollout(tid, ending, hours, *{"codex-open": ("where is the zebra?", None),
-                                       "codex-archived": ("an old zebra", None),
-                                       "1a2b3c4d-codex": (None, "a zebra crossing")}.get(
-                                           tid, ())), "gpt",
+         rollout(tid, ending, hours, **{"codex-open": {"said": "where is the zebra?"},
+                                        "codex-archived": {"said": "an old zebra"},
+                                        "1a2b3c4d-codex": {"replied": "a zebra crossing"},
+                                        "codex-talks": CODEX_TALKS}.get(tid, {})), "gpt",
          NOW_MS - hours * HOUR_MS, NOW_MS - (hours + 1) * HOUR_MS, "high")
         for tid, name, archived, source, ending, hours in [
             ("codex-open", "ℂEJ: 🐤 Codex takes EJ too", 0, "vscode", "task_complete", 1),
@@ -423,7 +537,20 @@ def build():
             # A quit aborts every thread's turn in the same second.
             ("codex-quit-a", "🧱 Working when Codex quit", 0, "vscode", "turn_aborted", 20),
             ("codex-quit-b", "🧱 Also working when Codex quit", 0, "vscode", "turn_aborted", 20),
+            ("codex-talks", "🪻 Talked to threads", 1, "vscode", "task_complete", 2),
         ]])
+    # A thread whose transcript has been deleted, and one whose transcript
+    # Codex compressed, keeping the uncompressed path in its database.
+    zipped = rollout("codex-zipped", "task_complete", 30, said="a zipped okapi")
+    with open(zipped, "rb") as source, open(zipped + ".zst", "wb") as target:
+        target.write(compression.zstd.compress(source.read()))
+    os.remove(zipped)
+    database.executemany("INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+        (tid, "/w", title, 1, "vscode", path, "gpt", NOW_MS, NOW_MS, "high")
+        for tid, title, path in (
+            ("codex-lost", "🪻 Lost its transcript",
+             os.path.join(HOME, ".codex", "sessions", "deleted.jsonl")),
+            ("codex-zipped", "🪻 Compressed", zipped))])
     database.commit()
     database.close()
     return ids
@@ -559,15 +686,22 @@ class Listing(unittest.TestCase):
         self.assertEqual(vb["title"], "VB: 🟠 #10235 Highlight Jinja templates")
         self.assertEqual(vb["status"], "running")
 
-    def test_all_adds_archived_but_never_backups_or_subagents(self):
-        ids = [row["id"] for row in run("list", "--all")[0]]
-        self.assertIn(IDS["archived"], ids)
-        self.assertIn("codex-archived", ids)
-        self.assertNotIn("codex-sub", ids)
-        self.assertNotIn("local_" + uuid(99), ids)
+    def test_archived_and_untitled_but_never_backups_or_subagents(self):
+        def ids(*argv):
+            return {row["id"] for row in run("list", *argv)[0]}
+        archived, untitled = ids("--include-archived"), ids("--include-untitled")
+        both = ids("--include-archived", "--include-untitled")
+        self.assertEqual((archived - ids(), untitled - ids()),
+                         ({IDS["archived"], IDS["archived-moved"], IDS["proposed-archived"],
+                           "codex-archived", "codex-talks", "codex-lost",
+                           "codex-zipped"}, {"codex-untitled"}))
+        self.assertEqual(both, archived | untitled)
+        for absent in ("codex-sub", "local_" + uuid(99)):
+            self.assertNotIn(absent, both)
 
     def test_statuses(self):
-        status = {row["id"]: row["status"] for row in run("list", "--all")[0]}
+        status = {row["id"]: row["status"]
+                  for row in run("list", "--include-archived", "--include-untitled")[0]}
         self.assertEqual(status[IDS["va"]], "running")
         self.assertEqual(status[IDS["dormant"]], "dormant")
         self.assertEqual(status[IDS["archived"]], "archived")
@@ -617,9 +751,15 @@ class Listing(unittest.TestCase):
         self.assertEqual(text("list", "--grep", "wake"), "")
         out, _, code = invoke("--help")
         self.assertEqual(code, 0)
-        self.assertIn("{list,show,worktrees,check,free,wake,search,graph}", out)
-        self.assertEqual(invoke("check", "--all")[2], 2)
-        self.assertIn("--all applies only to list and show", invoke("--all", "free", "labs")[1])
+        self.assertIn("{list,show,worktrees,check,free,wake,search,transcript,graph}", out)
+        self.assertEqual(text("--include-archived", "list"), text("list", "--include-archived"))
+        self.assertEqual(text("--include-untitled", "show", "--all"),
+                         text("show", "--all", "--include-untitled"))
+        for argv in (("check", "--include-archived"), ("list", "--all"), ("search", "x", "--all")):
+            self.assertEqual(invoke(*argv)[2], 2, argv)
+        for option in ("--include-archived", "--include-untitled"):
+            self.assertIn("--include-archived and --include-untitled apply only to list, show "
+                          "and transcript", invoke(option, "free", "labs")[1])
 
 
 class Show(unittest.TestCase):
@@ -712,7 +852,7 @@ class Show(unittest.TestCase):
         self.assertEqual(ids("VG"), {IDS["terminal-2"]})
         [row], _ = run("show", "--session", IDS["proposes-dormant"])
         self.assertEqual(row["cards"], [{"id": "task_again", "title": "ℂEN: 🐞 Take it too"}])
-        [row], _ = run("show", "--all", "--session", IDS["proposed-archived"])
+        [row], _ = run("show", "--include-archived", "--session", IDS["proposed-archived"])
         self.assertEqual(row["cards"], [])
 
     def test_by_main_worktree(self):
@@ -735,10 +875,12 @@ class Show(unittest.TestCase):
         self.assertEqual({row["id"] for row in run("show", "--session", "1a")[0]},
                          {"1a2b3c4d-codex"})
 
-    def test_a_name_is_needed(self):
-        _, err, code = invoke("show")
-        self.assertEqual(code, 2)
-        self.assertIn("show needs at least one of --session, --worktree", err)
+    def test_a_name_or_all_is_needed(self):
+        for argv in (("show",), ("show", "--all", "--session", IDS["va"]),
+                     ("show", "--all", "--worktree", "VB")):
+            _, err, code = invoke(*argv)
+            self.assertEqual(code, 2, argv)
+            self.assertIn("show needs either --all or at least one of --session, --worktree", err)
         for option, value, error in (("--worktree", "nowhere at all",
                                       "'nowhere at all' names no worktree"),
                                      ("--worktree", "fishfood-1",
@@ -770,17 +912,49 @@ class Show(unittest.TestCase):
                                               IDS["stacked-two"]}))
 
     def test_text(self):
+        # Sessions come in the order list prints them, not that of the names.
         out = text("show", "--session", IDS["vb"], "--session", IDS["va"])
-        self.assertIn("\n\nharness: claude-desktop\nid: %s\n" % IDS["va"], out)
+        self.assertIn("\n\nharness: claude-desktop\nid: %s\n" % IDS["vb"], out)
+        self.assertTrue(out.startswith("harness: claude-desktop\nid: %s\n" % IDS["va"]))
         self.assertIn('worktrees: ["VB"]\n', out)
         self.assertNotIn("permissionMode: None", out)
 
-    def test_archived_only_with_all(self):
+    def test_archived_and_untitled_only_when_included(self):
         self.assertEqual(run("show", "--session", IDS["archived"])[1],
-                         "agent-sessions: no session matches --session %s; --all includes "
-                         "archived sessions and untitled Codex threads" % IDS["archived"])
-        [row], code = run("show", "--all", "--session", IDS["archived"])
+                         "agent-sessions: no session matches --session %s; --include-archived "
+                         "includes archived sessions; --include-untitled includes untitled "
+                         "Codex threads" % IDS["archived"])
+        [row], code = run("show", "--include-archived", "--session", IDS["archived"])
         self.assertEqual((code, row["status"]), (0, "archived"))
+        self.assertEqual(run("show", "--include-archived", "--session", "codex-untitled")[1],
+                         "agent-sessions: no session matches --session codex-untitled; "
+                         "--include-untitled includes untitled Codex threads")
+        [row], code = run("show", "--include-untitled", "--session", "codex-untitled")
+        self.assertEqual((code, row["status"]), (0, "untitled"))
+
+    def test_filters_narrow_the_names(self):
+        self.assertEqual([row["id"] for row in run("show", "--session", IDS["va"],
+                                                   "--state", "📚")[0]], [IDS["va"]])
+        rows, complaint = run("show", "--session", IDS["va"], "--state", "🧱", "--mode", "auto",
+                              "--grep", "terraform", "--include-archived", "--include-untitled")
+        self.assertEqual((rows, complaint), ([], (
+            "agent-sessions: no session matches --session %s; --state, --mode and --grep leave "
+            "out the sessions that do not match" % IDS["va"])))
+        self.assertEqual(run("show", "--session", IDS["va"], "--harness", "codex",
+                             "--include-archived", "--include-untitled")[1],
+                         "agent-sessions: no session matches --session %s; --harness leaves out "
+                         "the sessions that do not match" % IDS["va"])
+
+    def test_all_shows_what_list_lists(self):
+        # show --all prints the sessions that list prints with the same
+        # options, in the same order.
+        for argv in ((), ("--harness", "codex"), ("--state", "📚"), ("--mode", "bypassPermissions"),
+                     ("--include-archived", "--grep", "zebra|old"), ("--include-untitled",)):
+            listed = [row["id"] for row in run("list", *argv)[0]]
+            shown, code = run("show", "--all", *argv)
+            self.assertEqual(([row["id"] for row in shown], code), (listed, 0), argv)
+            self.assertTrue(listed, argv)
+        self.assertEqual(run("show", "--all", "--grep", "no such words"), ([], 0))
 
     def test_codex_thread(self):
         [row], _ = run("show", "--session", "codex-open")
@@ -1629,6 +1803,184 @@ class Search(unittest.TestCase):
         self.assertEqual(invoke("search", "(")[2], 2)
         # Python reads lookahead; ripgrep does not.
         self.assertIn("ripgrep failed", run("search", "zebra(?= please)")[1])
+
+    def test_messages_across_restarts_and_in_the_middle_of_a_turn(self):
+        def found(regex):
+            return [(row["id"], row["messages"]) for row in run("search", regex)[0]]
+        # The newer transcript repeats this message; it counts once.
+        self.assertEqual(found("mapping the giraffes"), [(IDS["talker"], 1)])
+        # Only the older transcript has this one.
+        self.assertEqual(found("a word about giraffes"), [(IDS["talker"], 1)])
+        # A person typed this while the session was working.
+        self.assertEqual(found("giraffe calves"), [(IDS["talker"], 1)])
+        # Other sessions' messages, what the agent sent them, the briefs it
+        # gave new sessions, and system reminders are not searched.
+        self.assertEqual(found("asking around"), [(IDS["talker"], 1)])
+        for regex in ("only okapis", "in the east", "mapping giraffes too", "Mend the fence",
+                      "reminder about giraffes", "in the north", "counting okapis",
+                      "review the giraffe PR", "fence is down", "who holds VB", "fence status",
+                      "count with me", "copied from the parent", "of two", "duck reports",
+                      "parrot reports", "quack louder", "lost in the post", "never arrived"):
+            self.assertEqual(found(regex), [], regex)
+
+
+class Transcript(unittest.TestCase):
+    TALKER = [
+        ("user", None, "first, a word about giraffes"),
+        ("user", None, "please map the giraffes"),
+        ("agent", None, "mapping the giraffes"),
+        ("sent", IDS["vb"], "are you mapping giraffes too?"),
+        ("received", IDS["vb"], "no, only okapis"),
+        ("received", "send-pr", "review the giraffe PR"),
+        ("received", IDS["va"], "the fence is down"),
+        ("received", "uds:/tmp/cc-socks/5.sock", "who holds VB?"),
+        ("agent", None, "asking around"),
+        ("sent", "uds:/tmp/cc-socks/2.sock", "fence status?"),
+        ("sent", "VG: 🧱 Terminal two", "count with me"),
+        ("started", None, "task_1cee9098"),
+        ("received", IDS["vb"], "first of two"),
+        ("received", IDS["va"], "second of two"),
+        ("agent", None, "calling the duck"),
+        ("received", None, "from nobody"),
+        ("user", None, "also count the giraffe calves"),
+        ("received", IDS["vb"], "the calves are in the east"),
+        ("agent", None, "starting a counter"),
+        ("started", None, "VG: 🧱 Count giraffe calves\n\nCount the calves."),
+        ("proposed", None, "🐞 Mend the fence\n\nMend the fence."),
+        ("agent", None, "the giraffes are mapped")]
+
+    def messages(self, *argv):
+        """The messages of the one session a command line picks out."""
+        [row], code = run("transcript", *argv)
+        self.assertEqual(code, 0)
+        return [(m["kind"], m["session"], m["text"]) for m in row["messages"]]
+
+    def test_claude_desktop_session_across_restarts(self):
+        # Each record counts once, though the newer transcript repeats the
+        # older one; subagents' messages, messages to subagents, tool calls
+        # and results, notifications, shell commands and reminders are left
+        # out.
+        self.assertEqual(self.messages("--session", IDS["talker"]), self.TALKER)
+        [row], _ = run("transcript", "--session", IDS["talker"])
+        self.assertEqual((row["harness"], row["id"], row["title"]),
+                         ("claude-desktop", IDS["talker"], "🧱 Talks to sessions"))
+        times = [m["time"] for m in row["messages"]]
+        self.assertEqual((times, times[0]), (sorted(times), stamp(61)))
+        # Any of the session's IDs names it.
+        self.assertEqual(self.messages("--session", uuid(3055)), self.TALKER)
+
+    def test_claude_cli_session(self):
+        self.assertEqual(self.messages("--session", IDS["terminal-1"]),
+                         [("user", None, "do it"), ("agent", None, "done")])
+
+    def test_codex_thread(self):
+        # The message Codex records twice counts once; other tool calls are
+        # left out.
+        self.assertEqual(self.messages("--session", "codex-talks", "--include-archived"), [
+            ("user", None, "count the okapis"),
+            ("sent", uuid(78), "are you counting okapis?"),
+            ("received", uuid(77), "yes, in the north"),
+            ("agent", None, "the okapis are counted")])
+
+    def test_since_last_and_width(self):
+        later = self.TALKER[self.TALKER.index(("user", None, "also count the giraffe calves")):]
+        for since in (stamp(40), stamp(40).removesuffix("Z"),
+                      (NOW - datetime.timedelta(minutes=40)).astimezone(
+                          datetime.timezone(datetime.timedelta(hours=-8))).isoformat()):
+            self.assertEqual(self.messages("--session", IDS["talker"], "--since", since),
+                             later, since)
+        self.assertEqual(self.messages("--session", IDS["talker"], "--last", "2"),
+                         self.TALKER[-2:])
+        self.assertEqual(self.messages("--session", IDS["talker"], "--since", stamp(60),
+                                       "--last", str(len(self.TALKER))), self.TALKER[1:])
+        self.assertEqual(self.messages("--session", IDS["talker"], "--last", "1",
+                                       "--width", "13"), [("agent", None, "the giraffes…")])
+        self.assertEqual(self.messages("--session", IDS["talker"], "--last", "1",
+                                       "--width", "100"), self.TALKER[-1:])
+        self.assertEqual(self.messages("--session", IDS["talker"], "--since", stamp(-1)), [])
+        for option, value, complaint in (
+                ("--since", "yesterday", "'yesterday' is not an ISO 8601 date or time"),
+                ("--last", "0", "'0' is not a whole number above 0"),
+                ("--last", "-3", "'-3' is not a whole number above 0"),
+                ("--width", "wide", "'wide' is not a whole number above 0")):
+            _, err, code = invoke("transcript", "--session", IDS["talker"], option, value)
+            self.assertEqual(code, 2, value)
+            self.assertIn(complaint, err)
+
+    def test_text(self):
+        out = text("transcript", "--session", IDS["talker"], "--since", stamp(39),
+                   "--width", "50")
+        vb = '"VB: 🟠 #10235 Highlight Jinja templates" (claude-desktop %s)' % IDS["vb"]
+        self.assertEqual(out, '"🧱 Talks to sessions" (claude-desktop %s)\n\n' % IDS["talker"]
+                         + "".join("%sZ %s:\n%s\n\n" % (stamp(minutes)[:16], who, body)
+                                   for minutes, who, body in [
+            (39, "from " + vb, "  the calves are in the east"),
+            (38, "agent", "  starting a counter"),
+            (38, "agent started a session",
+             "  VG: 🧱 Count giraffe calves\n\n  Count the calves."),
+            (38, "agent proposed a session", "  🐞 Mend the fence\n\n  Mend the fence."),
+            (35, "agent", "  the giraffes are mapped")]))
+        everything = text("transcript", "--session", IDS["talker"])
+        self.assertIn("agent to %s:\n  are you mapping giraffes too?\n" % vb, everything)
+        self.assertIn('from "VA: 📚 (VB) Terraform templates in cf view" (claude-desktop %s):\n'
+                      "  the fence is down\n" % IDS["va"], everything)
+        self.assertIn("from send-pr:\n  review the giraffe PR\n", everything)
+        self.assertIn("from a session that the transcript does not name:\n  from nobody\n",
+                      everything)
+        self.assertIn("agent to uds:/tmp/cc-socks/2.sock:\n  fence status?\n", everything)
+        # A session this tool does not know is named by its ID.
+        self.assertIn("agent to %s:\n" % uuid(78), text("transcript", "--session", "codex-talks",
+                                                        "--include-archived"))
+        self.assertEqual(text("transcript", "--session", IDS["archived"], "--include-archived"),
+                         '"ℂFG, 𝛌Q1: 📚 Old scheduler work" (claude-desktop %s)\n\n'
+                         "no transcript\n\n" % IDS["archived"])
+        self.assertEqual(text("transcript", "--session", IDS["empty"]),
+                         '"🧱 Empty transcript" (claude-desktop %s)\n\nno messages\n\n'
+                         % IDS["empty"])
+
+    def test_compressed_and_deleted_transcripts(self):
+        self.assertEqual(self.messages("--session", "codex-zipped", "--include-archived"),
+                         [("user", None, "a zipped okapi"), ("agent", None, "done")])
+        [row], _ = run("show", "--session", "codex-zipped", "--include-archived")
+        zipped = os.path.join(HOME, ".codex", "sessions", "codex-zipped.jsonl.zst")
+        self.assertEqual((row["transcripts"], row["lastTurn"]), ([zipped], "finished"))
+        self.assertEqual([r["id"] for r in run("search", "zipped okapi")[0]], ["codex-zipped"])
+        self.assertEqual(self.messages("--session", "codex-lost", "--include-archived"), [])
+        [row], _ = run("show", "--session", "codex-lost", "--include-archived")
+        self.assertEqual((row["transcripts"], row["lastTurn"]), ([], "unknown"))
+        self.assertEqual(text("transcript", "--session", "codex-lost", "--include-archived"),
+                         '"🪻 Lost its transcript" (codex codex-lost)\n\nno transcript\n\n')
+
+    def test_search_needs_zstd_only_for_compressed_transcripts(self):
+        # A PATH with ripgrep but not zstd.
+        tools = tempfile.mkdtemp(dir=HOME)
+        os.symlink(shutil.which("rg"), os.path.join(tools, "rg"))
+        with unittest.mock.patch.dict(os.environ, {"PATH": tools}):
+            self.assertEqual(run("search", "zipped okapi")[1], "agent-sessions: search needs the "
+                             "zstd command to read the transcripts that Codex compressed")
+            self.assertEqual(run("search", "giraffe calves", "--harness", "claude")[0][0]["id"],
+                             IDS["talker"])
+
+    def test_names_and_all_pick_sessions_as_show_does(self):
+        def picked(*argv, command="transcript"):
+            rows, code = run(command, *argv)
+            return [row["id"] for row in rows], code
+        for argv in (("--session", "codex-talks"), ("--worktree", "VB", "--session", IDS["va"]),
+                     ("--worktree", "VB", "--harness", "codex"), ("--all", "--grep", "talk"),
+                     ("--all", "--include-archived", "--grep", "talk"),
+                     ("--all", "--state", "🪻", "--include-archived", "--harness", "codex")):
+            self.assertEqual(picked(*argv), picked(*argv, command="show"), argv)
+        self.assertEqual(picked("--all", "--include-archived", "--grep", "talk"),
+                         ([IDS["talker"], "codex-talks"], 0))
+        # The sessions come in the order list prints them.
+        self.assertEqual(picked("--worktree", "VB")[0], [IDS["va"], IDS["vb"]])
+        self.assertEqual(invoke("transcript", "--session", "no-such-session")[2],
+                         "agent-sessions: no session matches --session no-such-session; "
+                         "--include-archived includes archived sessions; --include-untitled "
+                         "includes untitled Codex threads")
+        for argv in ((), ("--all", "--session", IDS["talker"])):
+            self.assertIn("transcript needs either --all or at least one of --session, "
+                          "--worktree", invoke("transcript", *argv)[1])
 
 
 class Graph(unittest.TestCase):

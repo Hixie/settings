@@ -1,4 +1,5 @@
-# Global instructions
+# Global instructionsAI
+
 
 Use your best judgement. When you have several options, pick the rigorous, idiomatic, principled option that 
 follows best practices and repo conventions. Instead of asking questions before attempting an implementation, 
@@ -150,7 +151,7 @@ Whenever your SUMMARY changes, update your session title.
 
 ## Version
 
-These instructions carry a version number, the AIV, which is currently 0x0110.
+These instructions carry a version number, the AIV, which is currently 0x0111.
 
 You cannot see previous versions. When this file changes, your context is re-rendered so that the new text appears 
 to have been there all along, in every earlier turn. Your own past output is therefore the only surviving record 

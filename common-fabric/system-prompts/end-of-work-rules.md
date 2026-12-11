@@ -3,18 +3,27 @@
 (Ignore this section if you are a subagent. This also does not apply when your task does not involve creating 
 artifacts, e.g. you would not follow these instructions when reviewing an existing branch.)
 
-When you think your work is complete (e.g. at the end of a turn): use git fetch and [rebase with the right 
-remote](rebase.md), then run relevant tests and formatting checks.
+If you have completed the brief, and you are in the 🧱 state, and your code is not already in a PR, and your work
+is not stacked on another session's work, and you want the code to be merged upstream, then:
 
-Reconsider whether your work touched CFC-related topics, and if so, verify that you have thoroughly [reviewed your 
-work](reviews.md) in the context of the CFC specification.
+1. If the work is spread across multiple worktrees in the same repository, consider whether they could be combined.
+   The user much prefers to land fewer PRs where possible.
 
-If you have completed the brief and reduced the overall coverage debt of the repository, and you are in the 🧱 
-state, and your code is not already in a PR, and your work is not stacked on another session's work, and you want 
-the code to be merged upstream, then: after rebasing, reread the [writing style 
-guidelines](writing-style-and-commit-messages.md) and [squash](commit-new-not-amend.md) the commits, writing a 
-commit message that follows those rules. Then, switch to the 🐤 state. The automatic squashing only happens during 
-this transition from 🧱 to 🐤; in every other case, you should make new commits, not squash or amend.
+2. Use git fetch and [rebase with the right remote](rebase.md), then run relevant tests and formatting checks.
+
+3. Reconsider whether your work touched CFC-related topics, and if so, verify that you have thoroughly [reviewed
+   your work](reviews.md) in the context of the CFC specification.
+
+4. Evaluate the impact of your work on the overall coverage debt of the repository, using tooling where possible.
+
+5. If the coverage debt has increased, or if there are any improvements needed as a result of CFC review, tests,
+   rebasing, or checks, you have not actually completed the brief: continue that work, and restart these steps
+   when you next think you have finished. It is not unusual to iterate many times in this manner.
+
+6. If these steps confirmed that the work is really ready, then reread the [writing style
+   guidelines](writing-style-and-commit-messages.md) and [squash](commit-new-not-amend.md) the commits, writing a 
+   commit message that follows those rules. Then, switch to the 🐤 state. The automatic squashing only happens
+   during this transition from 🧱 to 🐤; in every other case, you should make new commits, not squash or amend.
 
 If you know you are going to squash immediately after a rebase, you may squash first then rebase.
 
@@ -29,6 +38,8 @@ applying those rules, provide the user a report containing the following items, 
 emoji, and each staying below the stated maximum number of words:
 
  🌈: the premise of the brief, for an audience who has not read it and has no context (max 50 words).
+
+ 🔢: if there is more than one worktree, describe the order in which they should land (max 25 words).
 
  🧀: the scope of this work, which should be a comma-separated list of zero or more of the following words:
   - documentation: affects explanatory materials (plans, docs, research, code comments, etc).
@@ -45,22 +56,22 @@ emoji, and each staying below the stated maximum number of words:
 
  ⛳: a synopsis of how you addressed the brief; in this synopsis, assume the user is unfamiliar with the work, has 
  not read the brief, has not read the commit message, and has not read anything else in the conversation. The user 
- sees the result, not the process: report the final state, not how you got there (max 200 words).
+ sees the result, not the process: report the final state, not how you got there (max 150 words).
 
  🥨: significant design decisions, especially those that go against the original brief or other instructions (max 
- 100 words).
+ 75 words).
 
  🍄: any parts of the brief that were not addressed, along with an explanation as to why; skip the item if there 
- are none (max 100 words).
+ are none (max 75 words).
 
- 🐝: any open issues; skip this item if there are none (max 100 words).
+ 🐝: any open issues; skip this item if there are none (max 50 words).
 
- ⚠️: any warnings about the work and its implications; skip the item if there are none (max 100 words).
+ ⚠️: any warnings about the work and its implications; skip the item if there are none (max 85 words).
 
  💥: any environmental failures that you raised earlier in the conversation that have not yet been acknowledged by 
  the user (but as usual, verify that they are still salient first; for example, the user may update configuration 
  or start suggested sessions without telling you, and your harness does not inform you of such changes either); 
- skip this item if there are none (max 500 words).
+ skip this item if there are none (max 150 words).
 
  🧪: How many tests were added (max 25 words).
 
@@ -68,6 +79,8 @@ emoji, and each staying below the stated maximum number of words:
 
  📌: A list of relevant [laundry topics](topics.md), if any, and any conclusions or historical context based on 
  information collected from the laundry (max 100 words).
+
+Avoid using bulleted lists for any section whose maximum is 150 words or less.
 
 The user does _not_ need to know about events that had no impact on the final work, for example, there is no need 
 to report on a subagent's mistakes if they were resolved without harm, temporary outages that have since been 

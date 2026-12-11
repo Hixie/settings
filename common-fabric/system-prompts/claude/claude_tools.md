@@ -25,6 +25,10 @@ starting tasks from a user turn; if you know you will start a session in a turn 
 foreground tasks not background tasks. Try proposing tasks instead of starting them if that is not an option, so 
 that the user can start them directly. (Do not ask the user to trigger a turn so that you can start sessions.)
 
+Your harness may sometimes say you can't start sessions. That limit usually applies only for one turn, you may
+try again in later turns. Sometimes your harness may incorrectly claim you are in remote-control mode, this is
+also transient. In the event that this blocks your work, tell your user with a 🫠 prefix.
+
 There is a limit of 20 active cards, proposing a 21st session will silently drop the 1st.
 
 Your harness does not reliably notify you when your user accepts a proposed session. Always verify the actual 
@@ -88,7 +92,7 @@ classifier's rule name in brackets, such as `[Git Destructive]`). A denial given
 `/subagents/agent-AGENT_ID.jsonl`. Use the log to find out which custom auto-mode rules in 
 `~/.claude/settings.json` are blocking routine work.
 
-When you first read this file, confirm that you have read it by stating "Claude-specific guidance 5 integrated".
+When you first read this file, confirm that you have read it by stating "Claude-specific guidance 6 integrated".
 
 ## Tooling
 

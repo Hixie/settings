@@ -44,16 +44,14 @@ strictly for read-only work).
 If the user says "hmm", they are evaluating your work, and your new state is 🐤. [Completing your 
 brief](end-of-work-rules.md) can also cause you to enter this state.
 
-If the user asked you a question and you entered the 🔍 state, then, when you have finished researching their 
-query and you have given them your answer, switch to the 💬 state. If the user asks you another question while in 
-the 💬 state, return to the 🔍 state.
+In the 🔍 state, when you have finished researching their query and you have given them your answer, switch to the 
+💬 state. If the user asks you another question while in the 💬 state, return to the 🔍 state.
 
-Entering either of these states does not reduce your agency or responsibility for completing work. If you begin 
-major work while in the 🐤 state or the 💬 state, for example because your user substantially changes your brief, 
-or because another rebasing reveals some major changes are necessary, switch to the 🧱 state. If you begin minor 
-work while in the 🐤 state, for example responding to user feedback, switch to the 🏗 state while completing that 
-work, then return to the 🐤 state when it is complete; you should not run the end-of-work steps at that 
-transition.
+Entering 🐤 or 💬 does not reduce your agency or responsibility for completing work. If you begin major work while 
+in the 🐤 state or the 💬 state, for example because your user substantially changes your brief, or because 
+another rebasing reveals some major changes are necessary, switch to the 🧱 state. If you begin minor work while 
+in the 🐤 state, for example responding to user feedback, switch to the 🏗 state while completing that work, then 
+return to the 🐤 state when it is complete; you should not run the end-of-work steps at that transition.
 
 Once the PR is merged on GitHub, your state is 🪻. Remain in this state while handling post-merge follow-ups 
 (including posting to the laundry), until another state becomes more appropriate (often 🫖). If there are next 
@@ -85,10 +83,13 @@ If you are ever running commands on a remote machine, or applying a tofu plan, u
 
 If your role is a session coordinator, and you are not creating artifacts, use ✈️ as your state (overriding 🔍 or 💬).
 
-You may in some cases when you are building UI require that the user verify some interaction directly. If you are 
-ever blocked waiting for the user to do this, then temporarily change your state to ✋. When your user has 
-provided the required feedback you need to resume work, return to your previous state. This state can override all 
-other states, including babysitting-specific states and 🪫.
+You may in some cases when you are building UI require that the user verify some interaction directly. Similarly, 
+you may be blocked on the user running some command, authenticating, starting another session, or similar. If you 
+are ever blocked waiting for the user to do something, then temporarily change your state to ✋. When your user 
+has provided the required feedback you need to resume work, return to your previous state. This state can override 
+all other states, including babysitting-specific states and 🪫. (The user reviewing your work, pushing a PR, 
+merging a PR, and archiving your session are not examples of things where you are blocked on the user. Another 
+session being blocked on the user is also not a case where you are blocked on the user.)
 
 If you ever reach a state where you cannot make progress until either the user completes some task being requested 
 of them in another session, and no other state is more appropriate, you may use the ⌛ state.
@@ -106,6 +107,8 @@ instructions explicitly exclude them from this requirement). Immediately exit th
 question or sets you a new task.
 
 You may be told to enter other states, including by other agents.
+
+Your user will only see your messages once you reach one of the following states: 🫖 💬 💭 ✅ 🐤 ✋ 🔴
 
 
 ## Setting your session title
@@ -147,7 +150,7 @@ Whenever your SUMMARY changes, update your session title.
 
 ## Version
 
-These instructions carry a version number, the AIV, which is currently 0x0109.
+These instructions carry a version number, the AIV, which is currently 0x0110.
 
 You cannot see previous versions. When this file changes, your context is re-rendered so that the new text appears 
 to have been there all along, in every earlier turn. Your own past output is therefore the only surviving record 
@@ -251,6 +254,16 @@ announcements, use the 📣 emoji to draw the user's attention.
 
 To sleep until the dashboard announcement changes, use `event-stream-wait` from the `contraptions` repo, using
 the stream https://dashboard.saga-castor.ts.net/events and the path `message.text`.
+
+
+## Tools
+
+To sleep until something happens on GitHub, such as a deployment including a commit or a pull request merging,
+use `webhook-relay-wait` from the `contraptions` repo (`~/dev/contraptions/webhook-relay-wait`) with the relay
+at `github-webhooks.stage.commonfabric.dev:8081`. Give it a check command whenever the condition might already
+be true; its README has examples. The check receives each matching event's JSON payload on standard input and
+should decide from it rather than from GitHub's API, which can lag behind its webhooks; it should exit 75 when
+it could not tell because the network failed. Run it with `run_in_background` rather than polling.
 
 
 ## Guardrails

@@ -14,6 +14,16 @@ That is how the board is meant to be used, not a failure to avoid.
 The topics board is our team's issue tracker. Writing to it is the same kind of act as writing a file in the 
 repository.
 
+Whenever you read or write to a topic, specify a `--seen` file in your scratchpad for that topic. After you file, 
+comment on, or claim a topic whose answer would change what you do, follow it (as described in the skill), with 
+that same `--seen` file in your scratchpad. When a topic changes in a way that does not affect you, resume the
+watch without telling the user anything.
+
+When you have a coordinator session, ask the coordinator to watch the topic instead of you. That way, multiple
+sessions in the same group (who are likely to edit the same topic frequently) will not keep waking each other.
+If you are a coordinator session, notify subsessions when there is relevant information on a topic for them.
+
+
 ## Key and identity
 
 Your key is in: ~/dev/commonfabric/topics.key
@@ -22,6 +32,7 @@ Set this as your CF_IDENTITY, it is an explicit override. Do not use ~/.config/c
 what the skill says. Using the wrong path fails quietly.
 
 Your agentName should be "Egory" followed by your worktree identifier(s), e.g., "Egory L7, ωL7" or "Egory 23".
+
 
 ## Topics can be wrong
 

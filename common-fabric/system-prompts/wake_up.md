@@ -14,8 +14,11 @@ You may also need to [reorient](reorient.md), as much time may have passed.
 
 _This section only applies to Claude_.
 
-When you are told to wake everyone up: first, run `~/dev/contraptions/claude-account-switch/account-switch.sh 
-for-claude` and follow the instructions there.
+When you are told to "wake everyone up", follow the instructions in this section. This is an irreversible set of
+steps, so only do it if the user specifically told you to "wake everyone up"; being told to send a wake up command
+to every interrupted session, or some other more specific instructions than "wake everyone up", does not count.
+
+First, run `~/dev/contraptions/claude-account-switch/account-switch.sh for-claude` and follow the instructions there.
 
 Then, run `~/bin/agent-sessions wake --harness claude --sender-mode MODE`, where MODE is your own permission mode, 
 which `list_sessions` reports for this session. It lists, with each one's permission mode, the sessions that were 

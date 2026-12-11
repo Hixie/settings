@@ -147,6 +147,35 @@ function shellWord(text: string) {
   return /^[\w./-]+$/u.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`
 }
 
+// Opens a new iTerm2 window with the frontmost window's position and size, if
+// there is one, brings iTerm2 forward, and types the script's argument into
+// the new window's shell after a Ctrl-U (character 21), which erases anything
+// already typed there.
+const NEW_WINDOW = [
+  'on run argv',
+  '  tell application "iTerm2"',
+  '    set previous to current window',
+  '    set made to create window with default profile',
+  '    if previous is not missing value then set bounds of made to bounds of previous',
+  '    tell current session of made to write text ((character id 21) & (item 1 of argv))',
+  '    activate',
+  '  end tell',
+  'end run',
+].flatMap(line => ['-e', line])
+
+// Runs a command in a new iTerm2 window over the frontmost one.
+function inWindow(command: string): WorktreeAction {
+  return { kind: 'run', argv: ['osascript', ...NEW_WINDOW, command] }
+}
+
+// Runs a command in a new window whose shell, and with it the window, ends
+// when the command succeeds, and otherwise stays at its prompt below the
+// command's output. The shell saves no history, so that no later shell's
+// history holds a command that ends its shell.
+function inClosingWindow(command: string) {
+  return inWindow(`unset HISTFILE && ${command} && exit`)
+}
+
 async function inspect(
   $: EngineInterface,
   id: string,
@@ -154,15 +183,16 @@ async function inspect(
   state: string,
   prs: readonly PullRequest[],
   main: string,
-  itermRun: string,
   several: boolean,
 ): Promise<WorktreeButton> {
-  const inTerminal = (command: string): WorktreeAction => ({ kind: 'terminal', argv: [itermRun, `cd ${shellWord(path)}; ${command}`] })
+  const inTerminal = (command: string) => inClosingWindow(`cd ${shellWord(path)} && ${command}`)
   // A message to the session's agent names the worktree when the title lists
   // several, so that the agent acts on that worktree alone.
   const say = (verb: string): WorktreeAction => ({ kind: 'say', text: several ? `${verb} ${id}` : verb })
   const button = (label: string, action: WorktreeAction): WorktreeButton => ({ id, label: `${id}: ${label}`, action })
-  const terminal = (label: string, command: string) => button(label, inTerminal(command))
+  // Describes the worktree in a window that stays open, its shell in the
+  // worktree's folder.
+  const openWorktree = button('OPEN WORKTREE', inWindow(`cd ${shellWord(path)} && l`))
   // A folder that is not a git checkout, such as the one that holds the
   // dogfood clones, has no commits of its own. A folder that does not exist,
   // such as a deleted worktree's, offers nothing.
@@ -170,7 +200,7 @@ async function inspect(
     if (!(await $.fs.exists(path))) {
       return { id, label: `${id}: FOLDER MISSING`, action: null }
     }
-    return terminal('OPEN WORKTREE', 'l')
+    return openWorktree
   }
   // Each line is "remote.NAME.url URL".
   const urls = new Map(
@@ -197,7 +227,7 @@ async function inspect(
   // A worktree with no commits of its own offers to open it, whatever pull
   // request is listed for its branch.
   if (n === 0) {
-    return terminal('OPEN WORKTREE', 'l')
+    return openWorktree
   }
   // merge-tree exits with status 1, printing nothing, when merging the
   // branch's commits into the main branch would conflict. REBASE then tells
@@ -243,9 +273,9 @@ async function inspect(
 // A button for each topic, such as top/1234, that the text of the
 // conversation's assistant messages names, in the order they are first named.
 // A press opens the topic with `l`.
-async function topicButtons($: EngineInterface, itermRun: string): Promise<readonly WorktreeButton[]> {
+async function topicButtons($: EngineInterface): Promise<readonly WorktreeButton[]> {
   const named = (await $.session.messages()).filter(({ role }) => role === 'assistant').flatMap(({ text }) => text.match(/\btop\/[0-9]+\b/gu) ?? [])
-  return [...new Set(named)].map(topic => ({ id: topic, label: topic, action: { kind: 'terminal', argv: [itermRun, `l ${topic}`] } }))
+  return [...new Set(named)].map(topic => ({ id: topic, label: topic, action: inClosingWindow(`l ${topic}`) }))
 }
 
 // Calls checking once the title is known to name worktrees, before the slower
@@ -253,7 +283,6 @@ async function topicButtons($: EngineInterface, itermRun: string): Promise<reado
 async function worktreeButtons(
   $: EngineInterface,
   home: string,
-  itermRun: string,
   checking: () => Promise<void>,
 ): Promise<readonly WorktreeButton[]> {
   const title = await sessionTitle($, home)
@@ -281,7 +310,7 @@ async function worktreeButtons(
   return Promise.all(
     worktrees.map(async ({ id, path }) => {
       try {
-        return await inspect($, id, path, state, prs, main, itermRun, worktrees.length > 1)
+        return await inspect($, id, path, state, prs, main, worktrees.length > 1)
       } catch (error) {
         return { id, label: `${id}: ERROR: ${message(error)}`, action: null }
       }
@@ -294,10 +323,7 @@ async function compute($: EngineInterface, checking: () => Promise<void>): Promi
   if (home === undefined) {
     throw new Error('HOME is not set')
   }
-  // Runs a command in the shell of iTerm2's frontmost session, only if that
-  // shell is idle at an empty prompt; it prints "busy" otherwise.
-  const itermRun = `${home}/dev/contraptions/iterm-run/iterm-run`
-  const [worktrees, topics] = await Promise.all([worktreeButtons($, home, itermRun, checking), topicButtons($, itermRun)])
+  const [worktrees, topics] = await Promise.all([worktreeButtons($, home, checking), topicButtons($)])
   return [...worktrees, ...topics]
 }
 
@@ -333,12 +359,9 @@ function progress(action: WorktreeAction, isWorking: boolean) {
 }
 
 // Does what the button showed when it was drawn, and says why when that
-// fails, such as iterm-run finding the shell busy. A busy shell is often
-// running something the person wants to see, so iTerm2 then comes forward,
-// showing that shell, as it would have had the command run. Until the press
-// finishes, the band shows its progress in place of the button, and a second
-// press, such as the second click of a double click before the band redraws,
-// does nothing.
+// fails. Until the press finishes, the band shows its progress in place of
+// the button, and a second press, such as the second click of a double click
+// before the band redraws, does nothing.
 async function press($: EngineInterface, key: string, label: string, action: WorktreeAction) {
   if (pending.has(key)) {
     return
@@ -355,10 +378,6 @@ async function press($: EngineInterface, key: string, label: string, action: Wor
       const { code, signal, stdout, stderr } = await run($, action.argv)
       if (code !== 0) {
         $.ui.toast(`${label}: ${stderr || stdout || signal || `exit ${code}`}`)
-      }
-      // iterm-run exits with status 1 exactly when the shell is busy.
-      if (action.kind === 'terminal' && code === 1) {
-        await mustRun($, ['open', '-b', 'com.googlecode.iterm2'], '/')
       }
     }
   } catch (error) {

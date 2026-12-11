@@ -51,10 +51,8 @@ type World = {
   toolText?: string
   ran: (readonly string[])[]
   home: string
-  // How the commands a press runs fail, if they do.
-  pressFails?: 'busy' | 'error'
-  // Whether bringing iTerm2 forward fails.
-  activationFails?: boolean
+  // Whether the commands a press runs fail.
+  pressFails?: boolean
   toasts: string[]
   runs: number
   // What the session was sent, and why it refuses to take messages, if it does.
@@ -110,17 +108,17 @@ function answer(world: World, argv: readonly string[], cwd: string): Answer {
       }
       return world.prs === 'unreadable' ? { code: 73, stderr: `lockf: cannot open ${table}: Permission denied\n` } : { code: 0, stdout: world.prs }
     }
-    case `${world.home}/dev/contraptions/iterm-run/iterm-run`:
-      world.ran.push(argv)
-      if (world.pressFails === 'error') {
-        return { code: 2, stderr: 'iterm-run: osascript failed: iTerm2 has no windows\n' }
-      }
-      return world.pressFails === 'busy' ? { code: 1, stdout: 'busy\n' } : { code: 0, stdout: 'ran\n' }
+    // An AppleScript, as lines each after -e, then the command it types into
+    // a new iTerm2 window. The tests do not run the script.
+    case 'osascript':
+      expect(args.slice(0, 2)).toEqual(['-e', 'on run argv'])
+      world.ran.push([command, ...args.slice(-1)])
+      return world.pressFails
+        ? { code: 1, stderr: '72:79: execution error: iTerm got an error: AppleEvent timed out. (-1712)\n' }
+        : { code: 0 }
     case 'open':
       world.ran.push(argv)
-      return world.pressFails === 'error' || (world.activationFails && args[0] === '-b')
-        ? { code: 1, stderr: 'LSOpenURLsWithRole() failed with error -10814\n' }
-        : { code: 0 }
+      return world.pressFails ? { code: 1, stderr: 'LSOpenURLsWithRole() failed with error -10814\n' } : { code: 0 }
     case 'git': {
       const checkout = world.checkouts[cwd]
       if (checkout === undefined) {
@@ -203,7 +201,7 @@ function host(on: On, world: World) {
     if (cwd === undefined || !exists(world, cwd)) {
       return { deny: `failed to start: ENOENT: no such file or directory, posix_spawn '${argv[0]}'` }
     }
-    if (argv[0] === `${world.home}/dev/contraptions/iterm-run/iterm-run`) {
+    if (argv[0] === 'osascript') {
       await held(world)
     }
     if (argv[0] === 'lockf') {
@@ -274,9 +272,15 @@ async function press($: Engine, key: string) {
   await ui.unmount()
 }
 
-// A press that runs a command in the shell of iTerm2's frontmost session.
-function iterm(command: string, home = HOME) {
-  return [`${home}/dev/contraptions/iterm-run/iterm-run`, command]
+// A press that types a command into the shell of a new iTerm2 window.
+function newWindow(typed: string) {
+  return ['osascript', typed]
+}
+
+// A press that runs a command in a new iTerm2 window, which closes when the
+// command succeeds, and whose shell saves no history.
+function iterm(command: string) {
+  return newWindow(`unset HISTFILE && ${command} && exit`)
 }
 
 test('a branch with commits and no pull request offers a review, and a squash when there are several', async ($, on) => {
@@ -292,7 +296,7 @@ test('a branch with commits and no pull request offers a review, and a squash wh
   }
   await press($, 'D0')
   await press($, 'D1')
-  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D0; c --separate`), iterm(`cd ${CF}/labs/D1; c --separate`)])
+  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D0 && c --separate`), iterm(`cd ${CF}/labs/D1 && c --separate`)])
   expect(w.said).toEqual([])
 
   // With several worktrees, the message names the one whose button was
@@ -347,7 +351,7 @@ test('a branch whose commits conflict with the main branch also offers a rebase,
   expect(w.said).toEqual(['rebase D1', 'squash D1', 'rebase D3'])
   await press($, 'D3')
   await press($, 'D3 ALL')
-  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D3; c eee..ggg --separate`), iterm(`cd ${CF}/labs/D3; d`)])
+  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D3 && c eee..ggg --separate`), iterm(`cd ${CF}/labs/D3 && d`)])
 
   // A pull request that is not ready opens in the browser, with a rebase
   // beside it. With one worktree, the message names none.
@@ -440,7 +444,7 @@ test('a press that has not finished shows its progress in place of its button', 
   expect(w.ran).toEqual([])
   await w.clock.advance(1)
   await pressed
-  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D0; c --separate`)])
+  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D0 && c --separate`)])
   expect(await band(false)).toEqual({ buttons: ['D0: REVIEW (2 commits)', 'SQUASH'], texts: [] })
 })
 
@@ -458,13 +462,13 @@ test('a second press before the band redraws does nothing', async ($, on) => {
   await w.clock.advance(1)
   await presses
   await ui.unmount()
-  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D0; c --separate`)])
+  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D0 && c --separate`)])
   expect(w.toasts).toEqual([])
 
   // Once the first press has finished, the button works again.
   w.clock = undefined
   await press($, 'D0')
-  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D0; c --separate`), iterm(`cd ${CF}/labs/D0; c --separate`)])
+  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D0 && c --separate`), iterm(`cd ${CF}/labs/D0 && c --separate`)])
 })
 
 // A session whose title the test changes with the tool that sets it, and
@@ -538,7 +542,7 @@ test('the spinner also takes the place of a press that has not finished', async 
   await clock.advance(1)
   await Promise.all([pressed, retitled])
   expect(await bands()).toEqual(REVIEWING)
-  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D0; c --separate`)])
+  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D0 && c --separate`)])
   await unmount()
 })
 
@@ -596,7 +600,7 @@ test('a branch with no commits of its own offers to open the worktree, pull requ
   }
   await press($, 'D0')
   await press($, 'D1')
-  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D0; l`), iterm(`cd ${CF}/labs/D1; l`)])
+  expect(w.ran).toEqual([newWindow(`cd ${CF}/labs/D0 && l`), newWindow(`cd ${CF}/labs/D1 && l`)])
 })
 
 test('a missing pull request table means no pull requests', async ($, on) => {
@@ -609,7 +613,7 @@ test('a missing pull request table means no pull requests', async ($, on) => {
 
   expect(await labels($, 'desktop')).toEqual({ buttons: ['D0: REVIEW'], texts: [] })
   await press($, 'D0')
-  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D0; c --separate`)])
+  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D0 && c --separate`)])
 })
 
 test('a pull request table that cannot be read is reported', async ($, on) => {
@@ -659,13 +663,13 @@ test('a ready pull request offers a review of all its commits together or one at
   await press($, 'D1 ALL')
   await press($, 'ℂE3')
   expect(w.ran).toEqual([
-    iterm(`cd ${CF}/labs/D0; c aaa..ccc --separate`),
-    iterm(`cd ${CF}/labs/D0; c bbb..ccc`),
-    iterm(`cd ${CF}/labs/D0; d`),
-    iterm(`cd ${CF}/labs/D1; c eee..fff --separate`),
-    iterm(`cd ${CF}/labs/D1; c fff..fff`),
-    iterm(`cd ${CF}/labs/D1; d`),
-    iterm(`cd ${CF}/cfs/E3; c`),
+    iterm(`cd ${CF}/labs/D0 && c aaa..ccc --separate`),
+    iterm(`cd ${CF}/labs/D0 && c bbb..ccc`),
+    iterm(`cd ${CF}/labs/D0 && d`),
+    iterm(`cd ${CF}/labs/D1 && c eee..fff --separate`),
+    iterm(`cd ${CF}/labs/D1 && c fff..fff`),
+    iterm(`cd ${CF}/labs/D1 && d`),
+    iterm(`cd ${CF}/cfs/E3 && c`),
   ])
 })
 
@@ -751,7 +755,7 @@ test('a folder that is not a git checkout, such as dogfood, offers to open it', 
   expect(await labels($, 'desktop')).toEqual({ buttons: ['dogfood: OPEN WORKTREE', 'fishfood: OPEN WORKTREE'], texts: [] })
   await press($, 'dogfood')
   await press($, 'fishfood')
-  expect(w.ran).toEqual([iterm(`cd ${CF}/dogfood; l`), iterm(`cd ${CF}/fishfood; l`)])
+  expect(w.ran).toEqual([newWindow(`cd ${CF}/dogfood && l`), newWindow(`cd ${CF}/fishfood && l`)])
 })
 
 test('lines of the pull request table that are not about a pull request are skipped', async ($, on) => {
@@ -809,7 +813,7 @@ test('a worktree path that the shell would split is quoted', async ($, on) => {
   await start($)
 
   await press($, 'D0')
-  expect(w.ran).toEqual([iterm(`cd '/Users/o'\\''brien smith/dev/commonfabric/labs/D0'; c --separate`, home)])
+  expect(w.ran).toEqual([iterm(`cd '/Users/o'\\''brien smith/dev/commonfabric/labs/D0' && c --separate`)])
 })
 
 test('a press says why nothing happened, and says nothing when it worked', async ($, on) => {
@@ -820,46 +824,22 @@ test('a press says why nothing happened, and says nothing when it worked', async
   host(on, w)
   await start($)
 
-  const review = iterm(`cd ${CF}/labs/D0; c --separate`)
+  const review = iterm(`cd ${CF}/labs/D0 && c --separate`)
   const pr = ['open', 'https://github.com/commonfabric/labs/pull/12']
   await press($, 'D0')
   await press($, 'D1')
   expect(w.toasts).toEqual([])
   expect(w.ran).toEqual([review, pr])
 
-  // Only a busy shell brings iTerm2 forward.
   w.ran = []
-  w.pressFails = 'busy'
-  await press($, 'D0')
-  expect(w.toasts).toEqual(['D0: REVIEW: busy'])
-  expect(w.ran).toEqual([review, ['open', '-b', 'com.googlecode.iterm2']])
-
-  w.ran = []
-  w.pressFails = 'error'
+  w.pressFails = true
   await press($, 'D0')
   await press($, 'D1')
   expect(w.toasts).toEqual([
-    'D0: REVIEW: busy',
-    'D0: REVIEW: iterm-run: osascript failed: iTerm2 has no windows',
+    'D0: REVIEW: 72:79: execution error: iTerm got an error: AppleEvent timed out. (-1712)',
     'D1: OPEN PR #12: LSOpenURLsWithRole() failed with error -10814',
   ])
   expect(w.ran).toEqual([review, pr])
-})
-
-test('a topic press brings iTerm2 forward when the shell is busy, and says so when that fails', async ($, on) => {
-  const w = world('💬 Read a topic', {})
-  w.conversation = ['Which topic?', 'See top/12.']
-  w.pressFails = 'busy'
-  host(on, w)
-  await start($)
-
-  await press($, 'top/12')
-  expect(w.ran).toEqual([iterm('l top/12'), ['open', '-b', 'com.googlecode.iterm2']])
-  expect(w.toasts).toEqual(['top/12: busy'])
-
-  w.activationFails = true
-  await press($, 'top/12')
-  expect(w.toasts).toEqual(['top/12: busy', 'top/12: busy', 'top/12: open -b: LSOpenURLsWithRole() failed with error -10814'])
 })
 
 test('a pull request counts only in the repository of the upstream remote, or else origin', async ($, on) => {
@@ -891,7 +871,7 @@ test('a press runs the command its button showed, then shows what changed', asyn
   await ui.press({ key: 'D0' })
   await ui.unmount()
 
-  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D0; c --separate`)])
+  expect(w.ran).toEqual([iterm(`cd ${CF}/labs/D0 && c --separate`)])
   expect(await labels($, 'desktop')).toEqual({ buttons: ['D0: OPEN PR #12'], texts: [] })
   await press($, 'D0')
   expect(w.ran.at(-1)).toEqual(['open', 'https://github.com/commonfabric/labs/pull/12'])

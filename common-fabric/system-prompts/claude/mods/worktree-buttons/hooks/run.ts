@@ -1,10 +1,10 @@
 import type { EngineInterface } from 'claude-code'
 
 // Runs a command to its end, with no time limit: a command may wait on the
-// pull request table's lock, or on the person allowing iterm-run's first
-// Apple Event to iTerm2. A command runs in `/` unless it is given a folder, so
-// it does not depend on the session's working directory, which may be a
-// worktree that has since been deleted.
+// pull request table's lock, or on the person allowing the first Apple Event
+// to iTerm2. A command runs in `/` unless it is given a folder, so it does
+// not depend on the session's working directory, which may be a worktree that
+// has since been deleted.
 export async function run($: EngineInterface, argv: readonly string[], cwd = '/') {
   const child = $.process.spawn({ argv, cwd })
   let stdout = ''

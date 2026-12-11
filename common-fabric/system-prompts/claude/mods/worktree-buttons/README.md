@@ -9,17 +9,17 @@ Each worktree's button is labeled with its identifier followed by what a press
 does.
 N is the number of commits on the worktree's branch that are not on the main
 branch (the commits `logs` marks with a `+`), and #P is the number of the
-branch's pull request. Commands run in the shell of iTerm2's frontmost
-session, through `~/dev/contraptions/iterm-run`.
+branch's pull request. Commands run in a new iTerm2 window, as described
+below.
 
 | Pull request | State | N | Label | A press |
 |--|--|--|--|--|
-| any | any | 0 | `D0: OPEN WORKTREE` | runs `cd WORKTREE; l` |
-| none | any | 1 | `D0: REVIEW` | runs `cd WORKTREE; c --separate` |
-| none | any | >1 | `D0: REVIEW (N commits)`, `SQUASH` | runs `cd WORKTREE; c --separate`; SQUASH sends the session "squash" or "squash D0" |
+| any | any | 0 | `D0: OPEN WORKTREE` | runs `cd WORKTREE && l` |
+| none | any | 1 | `D0: REVIEW` | runs `cd WORKTREE && c --separate` |
+| none | any | >1 | `D0: REVIEW (N commits)`, `SQUASH` | runs `cd WORKTREE && c --separate`; SQUASH sends the session "squash" or "squash D0" |
 | listed | not ✅ | >0 | `D0: OPEN PR #P` | opens the pull request with `open` |
-| listed | ✅ | 1 | `D0: MERGE REVIEW (PR #P)` | runs `cd WORKTREE; c` |
-| listed | ✅ | >1 | `D0: MERGE REVIEW (PR #P)`, `NEW (N-1 commit[s])`, `ALL` | runs `cd WORKTREE; c A..Z --separate`; NEW runs `cd WORKTREE; c B..Z`; ALL runs `cd WORKTREE; d` |
+| listed | ✅ | 1 | `D0: MERGE REVIEW (PR #P)` | runs `cd WORKTREE && c` |
+| listed | ✅ | >1 | `D0: MERGE REVIEW (PR #P)`, `NEW (N-1 commit[s])`, `ALL` | runs `cd WORKTREE && c A..Z --separate`; NEW runs `cd WORKTREE && c B..Z`; ALL runs `cd WORKTREE && d` |
 
 A, B, and Z are the oldest, second-oldest, and newest of the N commits. MERGE
 REVIEW shows the only commit or, when N is more than 1, all N commits one at a
@@ -101,23 +101,43 @@ followed by `(sending)`, or by `(sent when this turn ends)` while the session
 is working, because a message from the mod reaches the session only once it is
 idle.
 
-iterm-run runs a command only when that shell is idle at an empty prompt, and
-only in shells that load its listener from `~/.zshrc`; otherwise nothing runs
-and a message says the shell was busy. The press then also brings iTerm2
-forward, with `open -b com.googlecode.iterm2`, showing the busy shell, which is
-in the session the command would have run in; a toast says why when that fails.
-A press whose command iterm-run did not send for another reason, such as iTerm2
-having no windows, leaves iTerm2 where it is. iterm-run asks iTerm2 which
-session is frontmost, so macOS asks once whether Claude may control iTerm2.
+A press that runs a command has `osascript` tell iTerm2 to open a new window
+with the default profile, give it the position and size of the frontmost
+iTerm2 window, if there is one, and come forward. When iTerm2 is not running,
+the script launches it, and iTerm2 may also open its own first window. iTerm2
+then types Ctrl-U and the command into the new window's shell. Ctrl-U erases
+anything typed there before it, such as a key pressed in iTerm2 after the
+window opened but before the command arrived. Before the shell's line editor
+starts, the terminal itself erases the line on Ctrl-U; after, the line editor
+does. A command that runs in a worktree first changes to the worktree's
+folder, and runs only if that succeeds. A toast says why when `osascript`
+fails. The first press makes macOS ask once whether Claude may control iTerm2.
+
+OPEN WORKTREE leaves the window open, with its shell in the worktree's folder
+below the output of `l`. Every other command is typed as
+`unset HISTFILE && COMMAND && exit`. When the command succeeds, the shell
+exits, and the window closes, as the default profile closes a window whose
+session ends. When the command fails, the shell stays at its prompt below the
+command's output, and saves no history when it ends, so no later shell finds a
+line that ends with `exit` in its history. That holds only while the
+`inc_append_history` and `share_history` options are off, as they are now;
+either would write the line to the history file before `unset HISTFILE` runs.
+
+The command is typed rather than given to iTerm2 as the window's command.
+iTerm2 splits a window's command into words more than once, interpreting
+quotes and backslashes each time, and turns `\n`, `\t`, `\a`, and `\r` into
+control characters, so a quoted folder name with spaces or quotes in it does
+not reach the shell intact. A typed command reaches an interactive shell, with
+the functions from `~/.zshrc`, such as `l`.
 
 ## Topic buttons
 
 After the worktrees' buttons, the band shows a button for each topic on the
-team's topics board that the agent names, such as `top/1234`, labeled
-with that name. A press runs `l top/1234` in iTerm2 in the same way, which
-opens the topics board in the terminal with that topic showing. The buttons
-are in the order the topics are first named. A name counts only as a whole
-word, so `stop/7` and `top/9x` do not. The topic buttons are worked out
+team's topics board that the agent names, such as `top/1234`, labeled with
+that name. A press runs `l top/1234` in a new iTerm2 window in the same way,
+which opens the topics board in the terminal with that topic showing. The
+buttons are in the order the topics are first named. A name counts only as a
+whole word, so `stop/7` and `top/9x` do not. The topic buttons are worked out
 whenever the worktree buttons are, and they show even when the title names no
 worktrees.
 

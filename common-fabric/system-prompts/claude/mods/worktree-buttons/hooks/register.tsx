@@ -150,13 +150,17 @@ function shellWord(text: string) {
 // Opens a new iTerm2 window with the frontmost window's position and size, if
 // there is one, brings iTerm2 forward, and types the script's argument into
 // the new window's shell after a Ctrl-U (character 21), which erases anything
-// already typed there.
+// already typed there. The frontmost window is the first in iTerm2's list of
+// windows, which runs front to back. iTerm2's "current window" can be missing
+// while other windows are open, as it is after one of these windows closes
+// itself while another application is active.
 const NEW_WINDOW = [
   'on run argv',
   '  tell application "iTerm2"',
-  '    set previous to current window',
+  '    set wanted to missing value',
+  '    if (count of windows) > 0 then set wanted to bounds of window 1',
   '    set made to create window with default profile',
-  '    if previous is not missing value then set bounds of made to bounds of previous',
+  '    if wanted is not missing value then set bounds of made to wanted',
   '    tell current session of made to write text ((character id 21) & (item 1 of argv))',
   '    activate',
   '  end tell',

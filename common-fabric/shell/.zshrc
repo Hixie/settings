@@ -160,5 +160,3 @@ compdef _l_targets l
 compdef _c_commits c
 
 # mise setup is in .zprofile
-
-source ~/dev/contraptions/iterm-run/iterm-run.zsh

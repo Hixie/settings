@@ -86,8 +86,8 @@ the last call in its response. Do not end your turn, read the log, or sleep whil
 
 Give longrun the bare command, and run each longrun call, `run` and `wait` alike, bare too. Do not pipe either 
 through `tail` or `grep`, do not redirect their output, and do not wrap a longrun call in `$(...)`. longrun keeps 
-the command's whole output in a log in your scratchpad, and a command whose output goes to `tail` prints nothing 
-until it ends, so it looks stalled. longrun's exit status is the result: the command's own status, or 75 for a 
+the command's whole output in a log, and a command whose output goes to `tail` prints nothing until it ends, so it 
+looks stalled. longrun's exit status is the result: the command's own status, or 75 for a 
 stall or a switch to battery. A pipeline reports `tail`'s status instead. longrun's report is already short, and 
 it opens with how the command ended, which is the part `tail` would drop.
 

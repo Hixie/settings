@@ -6,8 +6,8 @@ Run it with no arguments. Most cases load the hook as a module and give its
 notice function a transcript and a power source for each step, checking
 what it says to tell the agent. The rest run the hook as a program: as
 Claude Code does, on the power source that "pmset -g ps" reports, with
-made-up longrun runs at Stop, and as github-hookbar does when the power
-source changes, with made-up session records and a stand-in for
+made-up and real longrun runs at Stop, and as github-hookbar does when the
+power source changes, with made-up session records and a stand-in for
 send-claude-session that records what it is asked to send. It reports one
 line per case. The exit status is 0 when every case passed and 1 otherwise.
 """
@@ -108,15 +108,23 @@ def recorded(transcript_path):
         return f.read()
 
 
-def run_program(data, told=None):
-    """Runs the hook as Claude Code does with the payload DATA, after
-    recording that the agent was told TOLD, and returns the exit status,
-    standard output and standard error, and what is recorded afterwards."""
-    record(data["transcript_path"], told)
+def environment(**variables):
+    """The environment without longrun's own setting of where runs are kept,
+    and with VARIABLES."""
     env = {key: value for key, value in os.environ.items()
            if key != "LONGRUN_DIR"}
+    return {**env, **variables}
+
+
+def run_program(data, told=None, **variables):
+    """Runs the hook as Claude Code does with the payload DATA, after
+    recording that the agent was told TOLD, with the environment variables
+    VARIABLES, and returns the exit status, standard output and standard
+    error, and what is recorded afterwards."""
+    record(data["transcript_path"], told)
     run = subprocess.run([sys.executable, HOOK], input=json.dumps(data),
-                         capture_output=True, text=True, env=env)
+                         capture_output=True, text=True,
+                         env=environment(**variables))
     return run.returncode, run.stdout, run.stderr, recorded(data["transcript_path"])
 
 
@@ -271,12 +279,12 @@ def hookbar_cases(battery):
     return passed
 
 
-def make_run(scratchpad, name, session, freezes, going):
-    """Makes, in the scratchpad SCRATCHPAD, what longrun keeps for a run
-    named NAME of the session SESSION, given --freeze-on-battery if FREEZES,
-    and holds the run's lock as its supervisor does if GOING. Returns the
-    lock file, which the caller closes."""
-    rundir = os.path.join(scratchpad, "longrun", name)
+def make_run(runs, name, session, freezes, going):
+    """Makes, in the directory RUNS, what longrun keeps for a run named NAME
+    of the session SESSION, given --freeze-on-battery if FREEZES, and holds
+    the run's lock as its supervisor does if GOING. Returns the lock file,
+    which the caller closes."""
+    rundir = os.path.join(runs, name)
     os.makedirs(rundir)
     with open(os.path.join(rundir, "spec.json"), "w", encoding="utf-8") as f:
         json.dump({"session": session}, f)
@@ -337,54 +345,59 @@ def stop_cases(battery):
     with tempfile.TemporaryDirectory() as directory:
         for number, (description, message, active, told, runs, on_battery,
                      on_wall) in enumerate(STOPS):
-            scratchpad = os.path.join(directory, "scratchpad-%d" % number)
-            locks = [make_run(scratchpad, "run-%d" % index,
+            longrun_dir = os.path.join(directory, "runs-%d" % number)
+            locks = [make_run(longrun_dir, "run-%d" % index,
                               description if own else "another session",
                               freezes, going)
                      for index, (own, freezes, going) in enumerate(runs)]
             data = {"session_id": description, "hook_event_name": "Stop",
                     "transcript_path": transcript(directory, description),
-                    "scratchpad_dir": scratchpad, "stop_hook_active": active,
+                    "stop_hook_active": active,
                     "last_assistant_message": message}
             try:
                 output, after = on_battery if battery else on_wall
                 passed &= check(
                     "program at a stop %s, on %s power"
                     % (description, "battery" if battery else "wall"),
-                    (0, output, "", after), run_program(data, told))
+                    (0, output, "", after),
+                    run_program(data, told, LONGRUN_DIR=longrun_dir))
             finally:
                 for lock in locks:
                     lock.close()
     return passed
 
 
-def other_scratchpad_cases(battery):
-    """Checks the hook at Stop in 🔋 when the session's run that freezes is
-    in another of the session's scratchpads, as when the desktop app has
-    given the session a scratchpad in another project directory, on the
-    current power source, BATTERY."""
+def real_run_cases(battery):
+    """Checks the hook at Stop in 🔋 while a run that longrun itself started
+    with --freeze-on-battery is going, on the current power source,
+    BATTERY."""
     passed = True
-    projects = "/private/tmp/claude-%d" % os.getuid()
-    with tempfile.TemporaryDirectory(dir=projects) as older, \
-            tempfile.TemporaryDirectory(dir=projects) as current:
-        session = os.path.basename(older)
-        lock = make_run(os.path.join(older, session, "scratchpad"), "run",
-                        session, True, True)
-        for description, session_id, output in [
-                ("of the session", session, ""),
-                ("of another session", "another", block(NOT_FREEZING))]:
-            data = {"session_id": session_id, "hook_event_name": "Stop",
-                    "transcript_path": transcript(current, session_id),
-                    "scratchpad_dir": os.path.join(current, session_id,
-                                                   "scratchpad"),
+    with tempfile.TemporaryDirectory() as directory:
+        env = environment(TMPDIR=directory, CLAUDE_CODE_SESSION_ID="waiting")
+        run = subprocess.Popen(
+            [sys.executable, hook.LONGRUN, "run", "--owner", str(os.getpid()),
+             "--freeze-on-battery", "sleep 3600"],
+            env=env, stdout=subprocess.PIPE, text=True)
+        rundir = run.stdout.readline().split("started ", 1)[1].strip()
+
+        def stop(description, session, output):
+            data = {"session_id": session, "hook_event_name": "Stop",
+                    "transcript_path": transcript(directory, session),
+                    "scratchpad_dir": os.path.join(directory, "scratchpad"),
                     "stop_hook_active": False,
                     "last_assistant_message": "Waiting.\n🔋 0xF7"}
-            passed &= check(
-                "program at a stop in 🔋 with a run that freezes in another "
-                "scratchpad %s, on %s power"
+            return check(
+                "program at a stop in 🔋 %s, on %s power"
                 % (description, "battery" if battery else "wall"),
-                (0, output, "", None), run_program(data))
-        lock.close()
+                (0, output, "", None), run_program(data, TMPDIR=directory))
+        passed &= stop("while the session's real run is going", "waiting", "")
+        passed &= stop("while another session's real run is going", "another",
+                       block(NOT_FREEZING))
+        subprocess.run([sys.executable, hook.LONGRUN, "stop", rundir], env=env,
+                       stdout=subprocess.DEVNULL)
+        run.communicate()
+        passed &= stop("after the session's real run was stopped", "waiting",
+                       block(NOT_FREEZING))
     return passed
 
 
@@ -404,7 +417,7 @@ def main():
     passed &= program_cases(battery)
     passed &= hookbar_cases(battery)
     passed &= stop_cases(battery)
-    passed &= other_scratchpad_cases(battery)
+    passed &= real_run_cases(battery)
     sys.exit(0 if passed else 1)
 
 

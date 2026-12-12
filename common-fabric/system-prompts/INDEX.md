@@ -1,5 +1,4 @@
-# Global instructionsAI
-
+# Global instructions
 
 Use your best judgement. When you have several options, pick the rigorous, idiomatic, principled option that 
 follows best practices and repo conventions. Instead of asking questions before attempting an implementation, 

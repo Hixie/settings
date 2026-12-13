@@ -2,7 +2,7 @@
   "promptSuggestionEnabled": false,
   "env": {
     "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL": "1h",
-    "CF_TEST_RECORDS_KEY_FILE": "/Users/ianh/.config/common-fabric/test-records-key.json",
+    "CF_TEST_RECORDS_KEY_FILE": "/Users/ianh/.config/commonfabric/test-records-key.json",
     "BASH_DEFAULT_TIMEOUT_MS": "1200000",
     "BASH_MAX_TIMEOUT_MS": "2147483647",
     "CLAUDE_CODE_PLUGIN_DIRS": "/Users/ianh/dev/settings/common-fabric/system-prompts/claude/mods/worktree-buttons",
@@ -255,5 +255,6 @@
     "claude-opus-4-7": {
       "autoCompactWindow": 1000000
     }
-  }
+  },
+  "autoMemoryEnabled": false
 }

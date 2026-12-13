@@ -19,7 +19,7 @@ if [[ -z ${GH_TOKEN+set} ]]; then
 fi
 
 # common-fabric test-records reporting key
-export CF_TEST_RECORDS_KEY_FILE="$HOME/.config/common-fabric/test-records-key.json"
+export CF_TEST_RECORDS_KEY_FILE="$HOME/.config/commonfabric/test-records-key.json"
 
 # Default LANG to en_US.UTF-8 when the parent process has not set it. The
 # Claude desktop app starts its processes with no locale set.

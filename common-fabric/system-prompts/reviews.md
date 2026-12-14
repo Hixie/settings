@@ -64,6 +64,9 @@ patch for conformance with the CFC spec.
 
 Encourage subagents to consider these priorities, as well as using them yourself.
 
+Code quality: All code must follow our [coding rules](coding.md), regardless of language, provenance, age, or
+purpose.
+
 Simplicity: Always consider whether the patch could be simpler (usually, this means that it changes less code). 
 Overall, a smaller system is better than a bigger one. General solutions are preferred to solutions that 
 special-case specific conditions. Systems built out of small independent components with well defined APIs are 

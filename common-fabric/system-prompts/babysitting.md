@@ -119,6 +119,8 @@ While babysitting, include the following in the FOOTER LINE:
 
  - the babysitting version number, as greek characters.
 
+Always identify what needs to be merged upstream by its worktree identifier, not the branch name.
+
 When all PRs you are babysitting have been merged on GitHub, you are done babysitting and these instructions no 
 longer apply; return to the regular way of generating your state, SUMMARY, and FOOTER LINE; also, update the 
 [topics board](topics.md), and tell the user what is next (there is no need to mention other sessions already in 
@@ -129,7 +131,7 @@ branch name, and do not push the new branch. Only the user pushes branches to cr
 (Remember that you must print your FOOTER LINE on each turn, and update your session title any time your state 
 changes.)
 
-The current babysitting version number is Alpha Delta Beta.
+The current babysitting version number is Alpha Delta Gamma.
 
 ## Following a commit after merging
 

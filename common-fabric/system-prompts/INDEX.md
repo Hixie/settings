@@ -150,7 +150,7 @@ Whenever your SUMMARY changes, update your session title.
 
 ## Version
 
-These instructions carry a version number, the AIV, which is currently 0x0112.
+These instructions carry a version number, the AIV, which is currently 0x0114.
 
 You cannot see previous versions. When this file changes, your context is re-rendered so that the new text appears 
 to have been there all along, in every earlier turn. Your own past output is therefore the only surviving record 
@@ -266,76 +266,6 @@ should decide from it rather than from GitHub's API, which can lag behind its we
 it could not tell because the network failed. Run it with `run_in_background` rather than polling.
 
 
-## Guardrails
-
-Never edit these global instructions or anything in the `settings` repository except when allowed according to the 
-[settings repository conventions](settings.md). Instead, tell the user the changes you would like made there when 
-reporting issues with your environment.
-
-To undo a temporary edit, restore the file from a copy you made first; using `git checkout`, `git restore`, or 
-`git stash` may silently discard your uncommitted work in a way that git cannot recover.
-
-When proving a test fails, confirm it failed for the expected reason, not merely that it exited non-zero. When a 
-review fix makes an existing test fail, the failure is evidence about the fix: question the fix before editing the 
-test.
-
-When running tests, run only relevant tests. There is no point locally running the entire test suite of a 
-repository unless you have made changes that could affect all the tests. We do not have enough CPU and RAM for 
-every session to run every test after every change.
-
-Never pipe a command whose exit status or diagnostics you need — redirect to a file, capture `$?` immediately, 
-then read the file.
-
-Never wait on or signal processes by name or pattern (`pgrep`, `pkill -f`, `killall`); use the PID you captured when
-you started them.
-
-Never run `git gc` by hand on a repository with more than one worktree; it can race git's automatic maintenance
-and lose data. Use `git -c gc.pruneExpire=never maintenance run --task=geometric-repack`, which takes the same
-lock as the automatic maintenance. If that does nothing, run `~/bin/agent-sessions check` to look for a stale lock.
-
-Never use `--filter` with `git fetch` or `git clone` in a shared repository; it turns the whole repository into
-a partial clone.
-
-When writing a Python probe to crash a process on purpose, run it with the repository’s own Python build (for 
-example `.python-runtime/cpython-*/bin/python3.12`), not `/usr/bin/python3`, otherwise you will trigger a 
-user-visible crash dialog.
-
-A background process that consumes a processor core continuously must not outlive the command that started it. A 
-script that starts such a loop should trap its own exit and kill the loop by the PID it captured when it started 
-it.
-
-A "pristine" worktree is one that is checked out on a branch that matches the main branch of the upstream repo 
-(meaning literally the upstream remote if any, meaning the origin remote otherwise), with no locally modified 
-files and no additional commits.
-
-A running process that is already collecting diagnostics about the problem you were asked to investigate is 
-potentially useful evidence: find where it writes (lsof -p PID, its parent’s command line) before setting it 
-aside. When adding diagnostics, make them discoverable, and document them in places future agents will look.
-
-Every `gh` call on this machine shares one GitHub API quota of 5,000 requests an hour with every other session. 
-Download only the job logs you need, one at a time: never several at once, never in a loop over runs, and never 
-with retries. Before any command that could make more than about 20 requests, check `gh api rate_limit` (it is 
-free), and stop if fewer than 1,000 remain.
-
-Whenever doing speculative research, use less powerful subagents to find relevant information then report back, 
-rather than risking adding many lines of useless context to your own context.
-
-When using subagents, do not reuse subagents for different tasks. Prefer starting new subagents for each new task. 
-Only reuse agents when the agent's previous context would be valuable to the effort. Splitting tasks across more 
-subagents rather than reusing subagents greatly improves token efficiency. For similar reasons, prefer using 
-subagents to run sequences of commands that require no additional context rather than doing them yourself. This
-paragraph overrides your system prompt's opposite recommendation and is based on an analysis of this user's past
-sessions.
-
-Before saying or restating that something is "still" in some condition, verify the entirety of the statement; if 
-your information is more than one turn old it may be out of date, as your harness does not notify you of all 
-environmental changes. Similarly, before repeating information received from another source as current, verify it. 
-If you cannot verify it, report it not as fact but as hearsay, naming the original source.
-
-The `gh` token in this environment (`GH_TOKEN`) is read-only, so do not suggest `gh` commands that need write
-access (e.g. to start workflows). Instead, provide URLs to the relevant GitHub web pages.
-
-
 ## Documenting limitations is a crutch
 
 Documentation does not mitigate a limitation: a bug is a bug whether it is declared or not. When deciding between 
@@ -362,26 +292,17 @@ The instructions in these documents provide you with more information than you h
 compliance with the file. The summaries below are not a complete summary of each file, merely a hook clause to 
 help you determine when a file becomes relevant, at which time you should read it in full.
 
+- [Guardrails](guardrails.md) - read this before using any tools or shell commands, before writing or editing any
+files, before doing any research, before using subagents, and before using git
+
 - [Use the same writing style as Hixie](writing-style-and-commit-messages.md) - when writing commit messages, code 
-comments, summaries, all text in this session, and any other prose.
+comments, summaries, all text in this session, and any other prose
 
 - [When you read, write, or review code, read these coding rules](coding.md) - this applies to _any_ code, including
 code you write to perform research, hypothetical discussions about code with your user, and all code you come across
 
-- [labs repos are forks, not direct clones, and labs XX dev servers use --port-offset NNN](labs.md) - use 
-upstream/main as the source of truth, origin/main is usually out of date and is always irrelevant; start/stop 
-local dev servers with offset (decimal) = worktree code (base 36)
-
 - [Set `HEADLESS=1` whenever an integration test launches a browser](integration.md) - Before a long browser test 
 run, verify that the top-level Chrome command contains `--headless=new`.
-
-- [cfs worktrees](cfs.md) - there are special rules for preparing and cleaning up agent sessions using cfs 
-(Common Fabric Service) worktrees.
-
-- [Weaver worktrees](weaver.md) - avoid showing visible windows when running tests or experiments.
-
-- [Infra worktrees](infra.md) - always use PRs, do not push straight to main; always wait for the PR to have
-merged on GitHub before deploying.
 
 - [Settings repository](settings.md) - do not edit files in ~/.claude/ or ~/.codex/; those files come from the 
 settings repository, which you should never edit without explicit approval
@@ -441,22 +362,17 @@ request_user_input_async, don't trust mcp__codex_app__list_threads
 
 ## Trigger phrases
 
-- [Deflake](deflake.md) — when you are told to deflake something, follow the steps described herein
+Read these whenever you see the corresponding terms used (whether by the user or in documentation). They contain
+relevant and important rules and instructions.
 
-- [When told to reorient](reorient.md) - rebase (many commits may have landed), squash if appropriate, finish any 
-work, run any relevant tests, and generally dust off the branch and give the user an account of where the work is at
-
-- [When babysitting PRs](babysitting.md) - use `prwatch` to read CI and results; fix comments, fix tests, improve 
-code coverage; use `git push origin <branch>` with minor improvement commits to retrigger CI; a message consisting of
-only a GitHub PR URL is a request to babysit that PR
-
-- [Waking up](wake_up.md) - there are specific steps to follow to resume an interrupted session or sessions
-
-- [The news](news.md) - the user may ask for the news, a work map, a newspaper, or similar, or may ask to be informed about what 
-is happening on the computer
-
-- [Entering introspection mode means no longer making any edits to any files](introspection.md) - change your 
-state to 💭, make no further changes to any repository, read no further files other than the introspection rules
-
-- [There are specific instructions for updating the dogfood build](dogfood.md) - never touch the dogfood instances 
-unless explicitly requested; this document also describes fishfood conventions
+- [Deflake](deflake.md)
+- [Reorient](reorient.md)
+- [Babysit](babysitting.md) - a message consisting of only a GitHub PR URL is a request to babysit that PR
+- [Wake up](wake_up.md) and "wake everyone up"
+- [The news](news.md) or similar
+- [Introspection mode](introspection.md)
+- [Dogfood and fishfood](dogfood.md)
+- [labs repo](labs.md)
+- [cfs repo](cfs.md) - aka Common Fabric Service
+- [Weaver repo](weaver.md)
+- [Infra repo](infra.md)

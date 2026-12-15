@@ -22,6 +22,20 @@ do not poll them or set timers to check on them.
 To stop a process you started, use `manage_task` (`kill`) for a background task or `longrun.py stop RUN` for a 
 longrun run.
 
+To stop another process belonging to this conversation, such as an orphan or one whose handle you lost to a
+context summary, run:
+
+    /Users/ianh/dev/contraptions/stop-own/stop-own.py [--tree] [--signal NAME] PID ...
+
+It signals a PID only when the process carries your `ANTIGRAVITY_CONVERSATION_ID` in its environment, runs in the
+same `~/dev/commonfabric/REPO/XX` worktree as the command's current working directory (`REPO/root` and
+`~/dev/commonfabric` never match), or names your scratchpad in its working directory or command line. `--tree`
+also stops each descendant that meets one of those conditions itself. It refuses every other PID, printing the
+process's working directory and command line, and exits with status 1. Run it with the environment Antigravity
+gives you: do not set `ANTIGRAVITY_CONVERSATION_ID`, `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID`, or `HOME` for it. If
+stop-own refuses a process that you believe is yours, report its PID, working directory, and command line to the
+user rather than running bare `kill` on a PID found with `ps`, `lsof`, or `pgrep`.
+
 ## Terminal sandbox and one outward action per command
 
 When Antigravity's terminal sandbox is disabled (for example in Turbo mode), `BypassSandbox` is omitted from

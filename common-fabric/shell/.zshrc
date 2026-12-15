@@ -6,9 +6,8 @@ path=("${path[@]}" "$HOME/bin" "$HOME/dev/usable-git")
 export EDITOR="nano"
 export VISUAL="nano"
 
-# Page through cf view, from the labs checkout in use or else the labs main
-# worktree, but never from a copy of labs that another repository vendors.
-export PAGER="$HOME/bin/cf-view"
+# Page through hixide, from the contraptions checkout.
+export PAGER="$HOME/bin/hixide"
 export LL_PAGER="$PAGER"
 
 l() {

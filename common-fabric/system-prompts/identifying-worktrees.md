@@ -102,8 +102,7 @@ In the absence of more specific instruction, select worktree codes following thi
 - R0-RZ: for use by Claude for regression-related work (especially performance-related work).
 - T0-TZ: for use by Claude for timeout-related, sleep-related, or retry-loop-related issues.
 - U0-UZ: for use by Claude for user-facing improvements.
-- V0-VZ: for use by Claude for work related to `cf view`.
-- B, H, I, J, K, L, M, N, O, P, Q, S: for use by Claude for new work started by the user.
+- B, H, I, J, K, L, M, N, O, P, Q, S, V: for use by Claude for new work started by the user.
 - B0-BZ, H0-HZ, J0-JZ, etc: for use by Claude for follow-up work from another session in the same range.
 - W, X, Y, Z: for use by Antigravity for new work started by the user.
 - W0-WZ, X0-XZ, Y0-YZ, Z0-ZZ: for use by Antigravity for follow-up work from another session in the same range.

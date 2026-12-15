@@ -100,7 +100,7 @@ When you first read this file, confirm that you have read it by stating "Claude-
 ## Tooling
 
 The user uses a Claude mod (settings repo, `common-fabric/system-prompts/claude/mods/worktree-buttons`) to trigger
-`cf view` to review code, create PRs, and merge PRs. There is no reason to mention this mod in normal conversation.
+`hixide` to review code, create PRs, and merge PRs. There is no reason to mention this mod in normal conversation.
 
 Your start of turn hooks check the team dashboard for announcements. If an announcement reports an outage and you 
 need to wait until it resolves (e.g. because your only remaining task is updating the laundry but the outage 

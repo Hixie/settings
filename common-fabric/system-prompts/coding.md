@@ -108,9 +108,9 @@ was wasted. Therefore it is imperative to defensively cover all code.
 When writing user interface tests, make sure they do not grab focus, render over active windows, or otherwise 
 affect the user's interface. All of those are extremely disruptive to the user.
 
-Tools that set tests apart from other code, such as the T key of `cf view` in labs, read the `test` Git attribute. 
-In any repository where you add or find a test, test fixture, or test-support file whose path does not follow a 
-common test naming convention (a `test/` or `tests/` directory, `x.test.ts`, `x_test.go`, `ExTests.swift`, 
+Tools that set tests apart from other code, such as the T key of `hixide` in contraptions, read the `test` Git 
+attribute. In any repository where you add or find a test, test fixture, or test-support file whose path does not 
+follow a common test naming convention (a `test/` or `tests/` directory, `x.test.ts`, `x_test.go`, `ExTests.swift`, 
 `androidTest/`, and similar), add a line for it to the repository's `.gitattributes`, such as 
 `apple/scripts/test-* test`. Prefer a pattern that covers the whole convention over a line for each file. Where a 
 file's name looks like a test but the file is not one, mark it with `-test`. Check the result with `git check-attr 

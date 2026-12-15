@@ -1,0 +1,5 @@
+#!/bin/sh
+
+# Run hixide from the contraptions checkout.
+
+exec "$HOME/dev/contraptions/hixide/hixide" "$@"

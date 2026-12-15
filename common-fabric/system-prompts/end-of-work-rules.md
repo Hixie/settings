@@ -89,11 +89,11 @@ resolved, or messages received from or sent to other sessions.
 
 ## Only the user publishes, opens, and merges pull requests
 
-The user publishes work with their own tools, not with `gh`. They open `cf view` (a git diff viewer from the labs 
-repository) on the agent's checkout. Its `P` key pushes the checked-out branch to the branch of the same name on 
-`origin`. Then it asks a remote server, touch-gate, to create the pull request once the user touches a security key. 
-Later, its `L` key merges the pull request the same way. The `gh` token in this environment (`GH_TOKEN`) is read-only, 
-so an agent cannot do either step.
+The user publishes work with their own tools, not with `gh`. They open `hixide` (a git diff viewer from the 
+contraptions repository) on the agent's checkout. Its `P` key pushes the checked-out branch to the branch of the 
+same name on `origin`. Then it asks a remote server, touch-gate, to create the pull request once the user touches a 
+security key. Later, its `L` key merges the pull request the same way. The `gh` token in this environment 
+(`GH_TOKEN`) is read-only, so an agent cannot do either step.
 
 When your branch is ready to publish:
 
@@ -103,7 +103,7 @@ branches, detach HEAD, rename the branch, or commit further changes unless the u
 
 The report described above is how you tell the user that the branch is ready, there is no reason to mention it 
 explicitly. Do not explain how to push, open, or merge a pull request (do not mention `gh`, `git push`, the GitHub 
-website, `cf view`, `P`, `L`, or any other way to publish). Do not ask whether to push, and do not offer to push.
+website, `hixide`, `P`, `L`, or any other way to publish). Do not ask whether to push, and do not offer to push.
 
 The user publishes when they choose, which may be hours or days later. They will tell you when the pull request 
 exists, or a later message will show it.

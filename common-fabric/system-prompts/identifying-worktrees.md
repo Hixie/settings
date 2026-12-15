@@ -63,11 +63,16 @@ convention is "cliffyXX".
 
 The contraptions, settings, and usable-git repositories are very different.
 
-They are found in ~/dev/contraptions, ~/dev/settings, and ~/dev/usable-git and use the full repo name as the 
-worktree identifier. There are no linked worktrees for these repos. They should always remain on the main branch. 
-Work done on those repositories is done on the main branch. Only one session should ever be working in these 
-repositories at a time. Do not create branches. Do not create worktrees. Never push from these repositories unless 
-very explicitly requested; a push on main in these repositories is permanent and cannot be undone.
+They are found in ~/dev/contraptions, ~/dev/settings, and ~/dev/usable-git and use the full repo name as the worktree 
+identifier. There are no explicit linked worktrees for these repos. They should always remain on the main branch. Work done on 
+those repositories is done on the main branch. Only one session should ever be working in these repositories at a time. Do not 
+check out branches in those directories. Never push from these repositories unless very explicitly requested; a push on main in 
+these repositories is permanent and cannot be undone.
+
+You may, if another session is already working in one of these repositories when you would work there, create a temporary 
+worktree in your scratch space, with the intent to move the commit to the main branch when appropriate. This is the only 
+situation in which you should be creating local worktrees for these repositories. Your WORKTREES should not include these 
+temporary local worktrees.
 
 See also: [settings repository](settings.md)
 

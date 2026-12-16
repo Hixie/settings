@@ -269,7 +269,9 @@ by another name the repository goes by (`web`), ignoring case. A title that star
   reads either. `search` has ripgrep decompress them, which needs the `zstd` command; without it, a search whose
   sessions include such a transcript fails.
 - Antigravity keeps its conversations in the `conversation_summaries` and `conversations_fts` tables of
-  `~/.gemini/antigravity/conversation_summaries.db`, and each conversation's transcript in
+  `~/.gemini/antigravity/conversation_summaries.db`, each conversation's annotations in
+  `~/.gemini/antigravity/annotations/<id>.pbtxt` (where `antigravity-session start` records `spawned-by:<id>` tags
+  that `show` reports as `spawnedFrom`), and each conversation's transcript in
   `~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl`. Subagent conversations
   (`nesting_depth > 0`) are left out, as the spawn gate leaves them out.
 

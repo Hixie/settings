@@ -26,6 +26,7 @@ class FakeServer(http.server.BaseHTTPRequestHandler):
     conversations = {}
     list_page_size = None
     omit_get_id = False
+    create_tags = None
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", "0"))
@@ -61,10 +62,13 @@ class FakeServer(http.server.BaseHTTPRequestHandler):
             else:
                 reply = {"conversations": items, "nextPageToken": ""}
         elif self.path.endswith("/CreateConversation"):
+            annotations = {"title": body["title"]}
+            if self.create_tags is not None:
+                annotations["tags"] = list(self.create_tags)
             conv = {
                 "id": "new-conv-id",
                 "metadata": {"projectId": body.get("projectId", "")},
-                "annotations": {"title": body["title"]},
+                "annotations": annotations,
                 "state": {"runState": "RUN_STATE_RUNNING"},
             }
             self.conversations["new-conv-id"] = conv
@@ -495,10 +499,13 @@ def main():
             FakeServer.requests.clear()
             res = run_cli(["start", "--title", "W2: 🧱 Fix thing", "--prompt-file", prompt_file], base_env)
             create_req = FakeServer.requests[0] if FakeServer.requests else None
+            update_req = FakeServer.requests[1] if len(FakeServer.requests) > 1 else None
             passed &= check(
-                "start sends CreateConversation with prompt/projectId, parent provenance, and initial group",
+                "start sends CreateConversation and one combined UpdateConversation for group and spawned-by tag",
                 res.returncode == 0
                 and res.stdout.strip() == "new-conv-id\tW2: 🧱 Fix thing"
+                and [r[0].rsplit("/", 1)[-1] for r in FakeServer.requests]
+                == ["CreateConversation", "UpdateConversation"]
                 and create_req == (
                     "/product.v1.ConversationService/CreateConversation",
                     "tok-123",
@@ -508,9 +515,18 @@ def main():
                         "projectId": "proj-xyz",
                     },
                 )
-                and FakeServer.conversations["new-conv-id"]["annotations"]["conversationGroupId"]
-                == "⚙️ 🧱 🔍 🏗️ 🚧 🔋 🪫 💫 🦚 🟠 👀",
-                res.stderr.strip() or repr((create_req, FakeServer.conversations.get("new-conv-id"))),
+                and update_req == (
+                    "/product.v1.ConversationService/UpdateConversation",
+                    "tok-123",
+                    {
+                        "conversationId": "new-conv-id",
+                        "annotations": {
+                            "tags": ["spawned-by:conv-abc"],
+                            "conversationGroupId": "⚙️ 🧱 🔍 🏗️ 🚧 🔋 🪫 💫 🦚 🟠 👀",
+                        },
+                    },
+                ),
+                res.stderr.strip() or repr(FakeServer.requests),
             )
 
             FakeServer.requests.clear()
@@ -519,10 +535,12 @@ def main():
                 base_env,
             )
             passed &= check(
-                "start does not duplicate parent ID when prompt already contains it",
+                "start does not duplicate parent ID in prompt but still records spawned-by tag",
                 res.returncode == 0
-                and FakeServer.requests[0][2]["prompt"] == [{"text": "From antigravity conv-abc."}],
-                repr(FakeServer.requests),
+                and FakeServer.requests[0][2]["prompt"] == [{"text": "From antigravity conv-abc."}]
+                and FakeServer.conversations["new-conv-id"]["annotations"].get("tags")
+                == ["spawned-by:conv-abc"],
+                repr((FakeServer.requests, FakeServer.conversations.get("new-conv-id"))),
             )
 
             no_parent_env = {k: v for k, v in base_env.items() if k != "ANTIGRAVITY_CONVERSATION_ID"}
@@ -532,9 +550,25 @@ def main():
                 no_parent_env,
             )
             passed &= check(
-                "start omits parent provenance when ANTIGRAVITY_CONVERSATION_ID is unset",
+                "start omits parent provenance and UpdateConversation when ANTIGRAVITY_CONVERSATION_ID is unset and --no-sort",
                 res.returncode == 0
-                and FakeServer.requests[0][2]["prompt"] == [{"text": "Standalone brief."}],
+                and FakeServer.requests[0][2]["prompt"] == [{"text": "Standalone brief."}]
+                and [r[0].rsplit("/", 1)[-1] for r in FakeServer.requests] == ["CreateConversation"],
+                repr(FakeServer.requests),
+            )
+
+            FakeServer.requests.clear()
+            res = run_cli(
+                ["start", "--title", "W2: 🧱 No parent sorted", "--prompt", "Standalone brief."],
+                no_parent_env,
+            )
+            passed &= check(
+                "start with mapped emoji and no parent env sends conversationGroupId without tags",
+                res.returncode == 0
+                and [r[0].rsplit("/", 1)[-1] for r in FakeServer.requests]
+                == ["CreateConversation", "UpdateConversation"]
+                and FakeServer.requests[1][2]["annotations"]
+                == {"conversationGroupId": "⚙️ 🧱 🔍 🏗️ 🚧 🔋 🪫 💫 🦚 🟠 👀"},
                 repr(FakeServer.requests),
             )
 
@@ -551,16 +585,29 @@ def main():
             res = run_cli(["start", "--title", "W2: ✅ Json start", "--prompt", "hi", "--json"], base_env)
             started_json = json.loads(res.stdout) if res.returncode == 0 else {}
             passed &= check(
-                "start --json returns updated conversation with conversationGroupId",
+                "start --json returns updated conversation with conversationGroupId and spawned-by tag",
                 res.returncode == 0
-                and started_json.get("conversation", {}).get("annotations", {}).get("conversationGroupId") == "✅",
+                and started_json.get("conversation", {}).get("annotations", {}).get("conversationGroupId") == "✅"
+                and started_json.get("conversation", {}).get("annotations", {}).get("tags")
+                == ["spawned-by:conv-abc"],
                 res.stderr.strip() or res.stdout.strip(),
             )
 
             FakeServer.requests.clear()
             res = run_cli(["start", "--title", "W2: 🧱 No sort", "--prompt", "hi", "--no-sort"], base_env)
             passed &= check(
-                "start --no-sort skips UpdateConversation",
+                "start --no-sort skips group sorting while still recording spawned-by tag",
+                res.returncode == 0
+                and [r[0].rsplit("/", 1)[-1] for r in FakeServer.requests]
+                == ["CreateConversation", "UpdateConversation"]
+                and FakeServer.requests[1][2]["annotations"] == {"tags": ["spawned-by:conv-abc"]},
+                repr(FakeServer.requests),
+            )
+
+            FakeServer.requests.clear()
+            res = run_cli(["start", "--title", "W2: 🍄 Unmatched", "--prompt", "hi"], no_parent_env)
+            passed &= check(
+                "start with unmapped emoji and no parent env skips UpdateConversation",
                 res.returncode == 0
                 and [r[0].rsplit("/", 1)[-1] for r in FakeServer.requests] == ["CreateConversation"],
                 repr(FakeServer.requests),
@@ -569,11 +616,51 @@ def main():
             FakeServer.requests.clear()
             res = run_cli(["start", "--title", "W2: 🍄 Unmatched", "--prompt", "hi"], base_env)
             passed &= check(
-                "start with unmapped emoji skips UpdateConversation",
+                "start with unmapped emoji and parent env sends UpdateConversation with tags only",
                 res.returncode == 0
+                and [r[0].rsplit("/", 1)[-1] for r in FakeServer.requests]
+                == ["CreateConversation", "UpdateConversation"]
+                and FakeServer.requests[1][2]["annotations"] == {"tags": ["spawned-by:conv-abc"]},
+                repr(FakeServer.requests),
+            )
+
+            blank_parent_env = dict(base_env, ANTIGRAVITY_CONVERSATION_ID="   ")
+            FakeServer.requests.clear()
+            res = run_cli(
+                ["start", "--title", "W2: 🧱 Blank parent", "--prompt", "Standalone.", "--no-sort"],
+                blank_parent_env,
+            )
+            passed &= check(
+                "start treats whitespace-only ANTIGRAVITY_CONVERSATION_ID as unset",
+                res.returncode == 0
+                and FakeServer.requests[0][2]["prompt"] == [{"text": "Standalone."}]
                 and [r[0].rsplit("/", 1)[-1] for r in FakeServer.requests] == ["CreateConversation"],
                 repr(FakeServer.requests),
             )
+
+            try:
+                FakeServer.create_tags = ["existing-tag"]
+                FakeServer.requests.clear()
+                res = run_cli(["start", "--title", "W2: 🧱 Keep tags", "--prompt", "hi", "--no-sort"], base_env)
+                passed &= check(
+                    "start preserves pre-existing annotations.tags returned by CreateConversation",
+                    res.returncode == 0
+                    and FakeServer.requests[1][2]["annotations"]
+                    == {"tags": ["existing-tag", "spawned-by:conv-abc"]},
+                    repr(FakeServer.requests),
+                )
+
+                FakeServer.create_tags = ["existing-tag", "spawned-by:conv-abc"]
+                FakeServer.requests.clear()
+                res = run_cli(["start", "--title", "W2: 🧱 Dup tag", "--prompt", "hi", "--no-sort"], base_env)
+                passed &= check(
+                    "start skips duplicate spawned-by tag when CreateConversation already includes it",
+                    res.returncode == 0
+                    and [r[0].rsplit("/", 1)[-1] for r in FakeServer.requests] == ["CreateConversation"],
+                    repr(FakeServer.requests),
+                )
+            finally:
+                FakeServer.create_tags = None
 
             FakeServer.requests.clear()
             res = run_cli(

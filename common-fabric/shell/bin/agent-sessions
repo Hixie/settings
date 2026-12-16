@@ -38,6 +38,17 @@ TRANSCRIPTS = os.path.join(HOME, ".claude", "projects")
 CODEX_TRANSCRIPTS = [os.path.join(HOME, ".codex", folder)
                      for folder in ("sessions", "archived_sessions")]
 ANTIGRAVITY_BRAIN = os.path.join(HOME, ".gemini", "antigravity", "brain")
+ANTIGRAVITY_ANNOTATIONS = os.path.join(HOME, ".gemini", "antigravity", "annotations")
+PBTXT_TOKEN = re.compile(
+    r'#[^\n]*|"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[A-Za-z_]\w*|[{}\[\]<>:,;]|\S'
+)
+PBTXT_ESCAPE = re.compile(
+    r'\\(?:([0-7]{1,3})|[xX]([0-9a-fA-F]{1,2})'
+    r'|u([dD][89aAbB][0-9a-fA-F]{2})\\u([dD][cCdDeEfF][0-9a-fA-F]{2})'
+    r'|u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})|([abfnrtv\\"\'?]))'
+)
+PBTXT_ESCAPES = {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r",
+                 "t": "\t", "v": "\v", "\\": "\\", '"': '"', "'": "'", "?": "?"}
 CACHE = os.path.join(HOME, "Library", "Caches", "agent-sessions", "desktop.json")
 
 # The fields of the desktop app's session files that this tool uses.
@@ -443,6 +454,95 @@ def read_transcript(path):
     return compression.zstd.decompress(data)
 
 
+def pbtxt_unescape_bytes(literal):
+    """Unescape a single- or double-quoted protobuf text string literal to raw bytes."""
+    raw = bytearray()
+    pos = 0
+    body = literal[1:-1]
+    for match in PBTXT_ESCAPE.finditer(body):
+        raw.extend(body[pos:match.start()].encode("utf-8"))
+        octal, hex_, hi, lo, u4, u8, simple = match.groups()
+        if octal:
+            raw.append(int(octal, 8) & 0xFF)
+        elif hex_:
+            raw.append(int(hex_, 16))
+        elif hi:
+            code = 0x10000 + ((int(hi, 16) - 0xD800) << 10) + (int(lo, 16) - 0xDC00)
+            raw.extend(chr(code).encode("utf-8"))
+        elif u4 or u8:
+            code = int(u4 or u8, 16)
+            if code <= 0x10FFFF and not (0xD800 <= code <= 0xDFFF):
+                raw.extend(chr(code).encode("utf-8"))
+            else:
+                raw.extend(b"\xef\xbf\xbd")
+        else:
+            raw.extend(PBTXT_ESCAPES[simple].encode("utf-8"))
+        pos = match.end()
+    raw.extend(body[pos:].encode("utf-8"))
+    return bytes(raw)
+
+
+def pbtxt_top_level_strings(text, field_name):
+    """Yield string values of top-level `field_name` fields in protobuf text format."""
+    tokens = [tok for tok in PBTXT_TOKEN.findall(text) if not tok.startswith("#")]
+
+    def is_string(tok):
+        return len(tok) >= 2 and tok[0] in "\"'" and tok[-1] == tok[0]
+
+    def read_string(index):
+        parts = []
+        while index < len(tokens) and is_string(tokens[index]):
+            parts.append(pbtxt_unescape_bytes(tokens[index]))
+            index += 1
+        return b"".join(parts).decode("utf-8", errors="replace"), index
+
+    depth, i = 0, 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok in "{<":
+            depth += 1
+            i += 1
+        elif tok in "}>":
+            depth = max(0, depth - 1)
+            i += 1
+        elif depth == 0 and tok == field_name and i + 2 < len(tokens) and tokens[i + 1] == ":":
+            i += 2
+            if tokens[i] == "[":
+                i += 1
+                while i < len(tokens) and tokens[i] != "]":
+                    if is_string(tokens[i]):
+                        value, i = read_string(i)
+                        yield value
+                    else:
+                        i += 1
+                i += 1
+            elif is_string(tokens[i]):
+                value, i = read_string(i)
+                yield value
+        else:
+            i += 1
+
+
+def antigravity_spawned_from(cid, directory=None):
+    """The parent conversation ID from a `spawned-by:<id>` tag in an
+    Antigravity conversation's annotations file, or None."""
+    path = os.path.join(ANTIGRAVITY_ANNOTATIONS if directory is None else directory, "%s.pbtxt" % cid)
+    try:
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError) as error:
+        print("agent-sessions: skipping %s: %s" % (path, error), file=sys.stderr)
+        return None
+    for value in pbtxt_top_level_strings(text, "tags"):
+        if value.startswith("spawned-by:"):
+            parent = value[len("spawned-by:"):].strip()
+            if parent:
+                return parent
+    return None
+
+
 def describe(session, full=False):
     """A session's facts, as a dictionary with stable keys."""
     title = session.parsed
@@ -471,7 +571,9 @@ def describe(session, full=False):
             "pid": process.get("pid"),
             "processStatus": process.get("status"),
             "spawnedFrom": ((record.get("spawnedFrom") or {}).get("sessionId")
-                            or session.conversation.get("parent_conversation_id") or None),
+                            or session.conversation.get("parent_conversation_id")
+                            or (antigravity_spawned_from(session.id)
+                                if session.kind == "antigravity" else None)),
             "previousTitles": record.get("previousTitles") or [],
             "cards": [{"id": card.id, "title": card.title} for card in session.cards],
             "summary": record.get("postTurnSummary"),

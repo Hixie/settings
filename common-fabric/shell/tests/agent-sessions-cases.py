@@ -2271,6 +2271,13 @@ class Antigravity(unittest.TestCase):
                 },
             ])
 
+            ann_dir = os.path.join(agy, "annotations")
+            os.makedirs(ann_dir, exist_ok=True)
+            with open(os.path.join(ann_dir, "agy-peer.pbtxt"), "w", encoding="utf-8") as handle:
+                handle.write('title:"W2: 🧱 Peer"  tags:"other"  tags:"spawned-by:agy-1"  conversation_group_id:"🧱"\n')
+            with open(os.path.join(ann_dir, "agy-1.pbtxt"), "w", encoding="utf-8") as handle:
+                handle.write('title:"W1: 🧱 tags:\\"spawned-by:fake\\""  tags:"unrelated"  tags:"spawned-by:"\n')
+
             env = {k: v for k, v in os.environ.items()
                    if k not in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "ANTIGRAVITY_APP_DATA_DIR")}
             env["HOME"] = home
@@ -2296,6 +2303,11 @@ class Antigravity(unittest.TestCase):
             shown = call("show", "--session", "agy-1")
             self.assertEqual(shown[0]["lastTurn"], "finished")
             self.assertEqual(shown[0]["model"], "gemini-4-neon-high")
+            self.assertIsNone(shown[0]["spawnedFrom"])
+            peers = {r["id"]: r for r in call("show", "--session", "agy-peer")}
+            self.assertEqual(peers["agy-peer"]["spawnedFrom"], "agy-1")
+            self.assertIsNone(peers["agy-peer-unanswered"]["spawnedFrom"])
+            self.assertIsNone(call("show", "--session", "agy-running")[0]["spawnedFrom"])
 
             tr = call("transcript", "--session", "agy-1")
             self.assertEqual(
@@ -2332,6 +2344,73 @@ class Antigravity(unittest.TestCase):
             self.assertEqual([r["worktree"] for r in call("free", "labs", "--harness", "codex")], ["11"])
             self.assertEqual([r["worktree"] for r in call("free", "labs")], ["11", "A1", "W2"])
             self.assertEqual(call("free", "labs", "--prefix", "0"), [])
+
+    def test_antigravity_spawned_from_annotations(self):
+        with tempfile.TemporaryDirectory() as ann_dir:
+            def write_pbtxt(cid, content):
+                path = os.path.join(ann_dir, "%s.pbtxt" % cid)
+                mode = "wb" if isinstance(content, bytes) else "w"
+                kwargs = {} if isinstance(content, bytes) else {"encoding": "utf-8"}
+                with open(path, mode, **kwargs) as handle:
+                    handle.write(content)
+
+            write_pbtxt("plain", 'title:"Test"  tags:"other"  tags:"spawned-by:parent-1"\n')
+            write_pbtxt("list-syntax", 'tags: ["other", "spawned-by:parent-2"]\n')
+            write_pbtxt("after-list", 'tags: ["other"]\ntags: "spawned-by:after-list"\n')
+            write_pbtxt("adjacent-and-escaped", 'tags: "spawned-by:" \'parent\\0553\'\n')
+            write_pbtxt(
+                "all-escapes",
+                'tags: "spawned-by:\\303" "\\251\\x2d\\X34\\u0035\\U00000036\\uD83E\\uDDF1\\uD800\\\\055"\n',
+            )
+            write_pbtxt("unterminated-prev", 'title: "unclosed\ntags: "spawned-by:next-line"\n')
+            write_pbtxt(
+                "ignored-constructs",
+                '# tags: "spawned-by:comment"\n'
+                'title: \'tags:"spawned-by:single-quoted"\'\n'
+                'sub { tags: "spawned-by:nested-brace" }\n'
+                'sub2 < tags: "spawned-by:nested-angle" >\n'
+                'tags: "spawned-by:"\n'
+                'tags: "spawned-by:   "\n'
+                'tags: "spawned-by:parent-real"\n',
+            )
+            write_pbtxt("no-match", '# tags: "spawned-by:comment"\nsub { tags: "spawned-by:nested" }\n')
+            write_pbtxt("bad-utf8", b'\xff\xfe')
+            os.makedirs(os.path.join(ann_dir, "is-dir.pbtxt"))
+
+            self.assertEqual(agent_sessions.antigravity_spawned_from("plain", ann_dir), "parent-1")
+            self.assertEqual(agent_sessions.antigravity_spawned_from("list-syntax", ann_dir), "parent-2")
+            self.assertEqual(agent_sessions.antigravity_spawned_from("after-list", ann_dir), "after-list")
+            self.assertEqual(agent_sessions.antigravity_spawned_from("adjacent-and-escaped", ann_dir), "parent-3")
+            self.assertEqual(
+                agent_sessions.antigravity_spawned_from("all-escapes", ann_dir),
+                "é-456🧱\ufffd\\055",
+            )
+            self.assertEqual(agent_sessions.antigravity_spawned_from("unterminated-prev", ann_dir), "next-line")
+            self.assertEqual(agent_sessions.antigravity_spawned_from("ignored-constructs", ann_dir), "parent-real")
+            self.assertIsNone(agent_sessions.antigravity_spawned_from("no-match", ann_dir))
+
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                self.assertIsNone(agent_sessions.antigravity_spawned_from("missing", ann_dir))
+            self.assertEqual(stderr.getvalue(), "")
+
+            for bad in ("bad-utf8", "is-dir"):
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr):
+                    self.assertIsNone(agent_sessions.antigravity_spawned_from(bad, ann_dir))
+                self.assertIn("agent-sessions: skipping", stderr.getvalue())
+
+            with unittest.mock.patch.object(agent_sessions, "ANTIGRAVITY_ANNOTATIONS", ann_dir):
+                from_db = agent_sessions.Session(
+                    "antigravity", "plain", "🧱 Child", "",
+                    conversation={"parent_conversation_id": "db-parent"},
+                )
+                from_tag = agent_sessions.Session(
+                    "antigravity", "plain", "🧱 Child", "",
+                    conversation={"parent_conversation_id": ""},
+                )
+                self.assertEqual(agent_sessions.describe(from_db, full=True)["spawnedFrom"], "db-parent")
+                self.assertEqual(agent_sessions.describe(from_tag, full=True)["spawnedFrom"], "parent-1")
 
 
 if __name__ == "__main__":

@@ -9,8 +9,9 @@ $ANTIGRAVITY_SESSION_GROUPS / --groups-file). Whenever `title` or `start` sets a
 conversation's title, it also sets annotations.conversationGroupId to the first
 enabled group whose name contains the title's state emoji, leaving pinned
 conversations and conversations in preserved groups untouched. When
-ANTIGRAVITY_CONVERSATION_ID is set and absent from the prompt, `start` appends
-a short provenance note naming the spawning conversation.
+ANTIGRAVITY_CONVERSATION_ID is set, `start` records a `spawned-by:<id>` tag in
+annotations.tags. If the ID is absent from the prompt, `start` also appends a
+short note naming the spawning conversation.
 
 Usage:
     antigravity-session title TITLE [--conversation ID] [--no-sort]
@@ -273,7 +274,7 @@ def cmd_start(args):
             sys.exit("antigravity-session: failed to read %s: %s" % (args.prompt_file, error))
     else:
         prompt = args.prompt
-    parent_id = os.environ.get("ANTIGRAVITY_CONVERSATION_ID")
+    parent_id = (os.environ.get("ANTIGRAVITY_CONVERSATION_ID") or "").strip()
     if parent_id and parent_id not in prompt:
         stripped = prompt.rstrip("\n")
         note = "(Spawned by antigravity %s.)\n" % parent_id
@@ -287,17 +288,26 @@ def cmd_start(args):
     result = rpc("CreateConversation", body)
     conversation = result.get("conversation") or result
     cid = conversation.get("id") or ""
-    if config is not None and cid:
-        group_id = target_group(conversation, args.title, config)
-        if group_id is not None:
-            try:
-                conversation = update_annotations(cid, conversationGroupId=group_id)
-            except SystemExit as error:
-                sys.exit("%s (created conversation %s)" % (error, cid))
-            if "conversation" in result:
-                result["conversation"] = conversation
-            else:
-                result = conversation
+    annotations = {}
+    if cid:
+        if parent_id:
+            tag = "spawned-by:%s" % parent_id
+            existing_tags = (conversation.get("annotations") or {}).get("tags") or ()
+            if tag not in existing_tags:
+                annotations["tags"] = [*existing_tags, tag]
+        if config is not None:
+            group_id = target_group(conversation, args.title, config)
+            if group_id is not None:
+                annotations["conversationGroupId"] = group_id
+    if annotations:
+        try:
+            conversation = update_annotations(cid, **annotations)
+        except SystemExit as error:
+            sys.exit("%s (created conversation %s)" % (error, cid))
+        if "conversation" in result:
+            result["conversation"] = conversation
+        else:
+            result = conversation
     return result, ["%s\t%s" % (cid, conversation_title(conversation))]
 
 

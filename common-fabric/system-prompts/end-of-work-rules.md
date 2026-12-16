@@ -56,7 +56,8 @@ emoji, and each staying below the stated maximum number of words:
 
  ⛳: a synopsis of how you addressed the brief; in this synopsis, assume the user is unfamiliar with the work, has 
  not read the brief, has not read the commit message, and has not read anything else in the conversation. The user 
- sees the result, not the process: report the final state, not how you got there (max 150 words).
+ sees the result, not the process: report the final state, not how you got there (max 150 words). Avoid mentioning
+ specific filenames.
 
  🥨: significant design decisions, especially those that go against the original brief or other instructions (max 
  75 words).

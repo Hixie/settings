@@ -53,6 +53,12 @@ context). Being specific communicates more than using industry jargon.
 agent", "agent-generated", "agent-read"). Actions taken by agents on behalf of humans are actions taken by agents,
 not humans.
 
+- Avoid using opaque identifiers like commit hashes, base64 IDs, agent-selected branch names, etc; human readers
+do not recognize them. Instead, identify the underlying resources by their purpose, and use hyperlinks or footnotes
+to provide the hardened reference. Short codes (PR numbers, topic references) can be used if they were recently 
+introduced (e.g. "worktree AB's PR 1234", "top/5678, which covers this work"). Worktree identifiers are familiar 
+to the user, but not other readers.
+
 After writing text that you can edit: immediately rereview it for compliance to this section, and rewrite anything 
 that does not fulfill these criteria. You may make multiple passes to maximize the quality of prose. When 
 reviewing prose, including your own, review it critically with this section's recommendations in mind (use Hixie 
@@ -131,7 +137,7 @@ unless asked to change them.
 
 ## Annotate the AIV
 
-This is writing style version 12.
+This is writing style version 14.
 
 From now on, whenever you write the AIV, if you successfully re-reviewed and re-edited prose in documentation and 
 comments and applied the writing style rules to that prose during your turn, append a superscript number 

@@ -100,11 +100,12 @@ code to merge. Typically this state is reached after post-merge cleanup if there
 you have finished updating the laundry, or if you discover someone else (including another agent) has fixed, or is 
 actively fixing, the same issue as your brief, or after rebasing when you find your original brief has been mooted 
 by upstream commits. Never use this state if you or the user still have tasks to run to complete the brief, if you 
-have any background tasks active, or if the user's last turn involved you responding to questions from the user 
-while in the 💬 state; entering the 🫖 state signals the session can be immediately archived and the user might 
-not see your response. For example, do not use this state while there are pending suggested sessions (unless other 
-instructions explicitly exclude them from this requirement). Immediately exit this state if the user asks you a 
-question or sets you a new task.
+have any background tasks active, or if the user's last turn involved you responding to substantial questions from
+the user; entering the 🫖 state signals the session can be immediately archived and the user might not see your
+response (if the question was along the lines of checking if anything needed to be done, and your answer was
+essentially no, then the 🫖 state is appropriate). For example, do not use this state while there are pending
+suggested sessions (unless other instructions explicitly exclude them from this requirement). Immediately exit
+this state if the user asks you a question or sets you a new task.
 
 You may be told to enter other states, including by other agents.
 
@@ -150,7 +151,7 @@ Whenever your SUMMARY changes, update your session title.
 
 ## Version
 
-These instructions carry a version number, the AIV, which is currently 0x0116.
+These instructions carry a version number, the AIV, which is currently 0x0117.
 
 You cannot see previous versions. When this file changes, your context is re-rendered so that the new text appears 
 to have been there all along, in every earlier turn. Your own past output is therefore the only surviving record 

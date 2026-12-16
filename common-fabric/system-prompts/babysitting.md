@@ -113,8 +113,8 @@ your SUMMARY.
 
 While babysitting, include the following in the FOOTER LINE:
 
- - a link to the PR on GitHub, whose text is the PR number (#1234). Such links must use the upstream org, not the
-   origin org, when working in forked repos.
+ - a link to the PR on GitHub, whose text is the worktree identifier and PR number ("AB #1234"). Such links must
+   use the upstream org, not the origin org, when working in forked repos.
 
  - the babysitting version number, as greek characters.
 
@@ -130,7 +130,7 @@ branch name, and do not push the new branch. Only the user pushes branches to cr
 (Remember that you must print your FOOTER LINE on each turn, and update your session title any time your state 
 changes.)
 
-The current babysitting version number is Alpha Delta Gamma.
+The current babysitting version number is Alpha Delta Delta.
 
 ## Following a commit after merging
 

@@ -4,22 +4,9 @@
 
 A code-only worktree does not need a running Loom instance.
 
-Before binding a Loom instance or running tests/ci tests, prepare the worktree:
+Before binding a Loom instance or running tests/ci tests, see the instructions in `.agents/running-tests.md` in
+the CFS repository, which says how to prepare a worktree and how to run pytest.
 
-```bash
-cd ~/dev/commonfabric/cfs/XX
-src/bin/prepare-instance-target.sh
-```
-
-This command materializes the worktree-local vendored repositories, installs the runtime Python dependencies into 
-the worktree's `.venv`, creates the local log directory, and checks that the checkout is ready. Keep these 
-generated files local to the worktree. Do not share `vendor`, `.venv`, or `src/logs` between worktrees.
-
-Run the read-only check when investigating a worktree that may already be prepared:
-
-```bash
-src/bin/prepare-instance-target.sh --check
-```
 
 ## Running a persistent side-by-side instance
 

@@ -28,6 +28,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import urllib.parse
 from collections import namedtuple
 from contextlib import closing
 
@@ -36,6 +37,9 @@ DEV = os.path.join(HOME, "dev")
 CLAUDE_DIR = os.path.join(HOME, ".claude")
 COMMONFABRIC = os.path.join(DEV, "commonfabric")
 CODEX_STATE = os.path.join(HOME, ".codex", "state_*.sqlite")
+ANTIGRAVITY_STATE = os.path.join(
+    HOME, ".gemini", "antigravity", "conversation_summaries.db"
+)
 # Where the desktop app keeps its record of each session, as
 # <account>/<org>/local_<id>.json.
 APP_SESSIONS = os.path.join(HOME, "Library", "Application Support", "Claude",
@@ -434,10 +438,84 @@ def codex_sessions(state=CODEX_STATE):
              % (newest, error))
 
 
+def code_harness(code):
+    """The harness for which a worktree code is set aside, or None when the
+    code is reserved and unused.
+
+    Codes starting with 0 are reserved (0 collides with dogfood's port
+    offset, and leading zeros collide in base 36). 1-9 are Codex's, A-V
+    are Claude's, and W-Z are Antigravity's."""
+    if not code:
+        return None
+    first = code[0].upper()
+    if first == "0":
+        return None
+    if first.isdigit():
+        return "codex"
+    if "A" <= first <= "V":
+        return "claude"
+    if "W" <= first <= "Z":
+        return "antigravity"
+    return None
+
+
+def antigravity_cwd(workspace_uris):
+    """The first local directory path in an Antigravity workspace_uris JSON
+    list, or ''."""
+    if not workspace_uris:
+        return ""
+    try:
+        uris = json.loads(workspace_uris)
+    except ValueError:
+        return ""
+    if not isinstance(uris, list):
+        return ""
+    for uri in uris:
+        if isinstance(uri, str) and uri.startswith("file://"):
+            return urllib.parse.unquote(uri[len("file://"):])
+    return ""
+
+
+def antigravity_sessions(state=ANTIGRAVITY_STATE):
+    """A Session for every top-level Antigravity conversation that has a title
+    and has not been archived."""
+    if not os.path.isfile(state):
+        return []
+    try:
+        with closing(sqlite3.connect("file:%s?mode=ro" % state,
+                                     uri=True)) as database:
+            has_fts = bool(database.execute(
+                "SELECT 1 FROM sqlite_master WHERE name = 'conversations_fts'"
+            ).fetchone())
+            if has_fts:
+                rows = database.execute(
+                    "SELECT s.conversation_id, s.workspace_uris, s.title "
+                    "FROM conversation_summaries s "
+                    "LEFT JOIN (SELECT conversation_id, MAX(archived) AS archived "
+                    "FROM conversations_fts GROUP BY conversation_id) f "
+                    "ON f.conversation_id = s.conversation_id "
+                    "WHERE COALESCE(f.archived, 0) = 0 "
+                    "AND s.title != '' AND s.nesting_depth = 0"
+                )
+            else:
+                rows = database.execute(
+                    "SELECT conversation_id, workspace_uris, title "
+                    "FROM conversation_summaries "
+                    "WHERE title != '' AND nesting_depth = 0"
+                )
+            return [Session(cid, antigravity_cwd(uris), title,
+                            "Antigravity conversation", None)
+                    for cid, uris, title in rows]
+    except sqlite3.Error as error:
+        deny("The Antigravity conversation list in %s could not be read, so "
+             "the gate cannot tell which worktrees Antigravity conversations "
+             "hold: %s" % (state, error))
+
+
 @functools.cache
 def live_sessions():
     """A Session for every session that can hold a worktree."""
-    return claude_sessions() + codex_sessions()
+    return claude_sessions() + codex_sessions() + antigravity_sessions()
 
 
 def app_files(name, directory=APP_SESSIONS):
@@ -565,10 +643,20 @@ def check_worktree(payload, kind, name, directory, live, cards,
             deny("There is no directory %s." % directory)
         return
     here = label(kind, name)
-    if name[0].isdigit():
+    owner = code_harness(name)
+    if owner is None:
+        deny("%s starts with 0, which is reserved and unused because 0 "
+             "collides with dogfood's port offset and leading zeros collide "
+             "in base 36. Pick a worktree whose code starts with a letter "
+             "from A to V." % here)
+    if owner == "codex":
         deny("%s is reserved for Codex, which is given the worktrees whose "
-             "codes start with a digit. Pick a worktree whose code starts "
-             "with a letter." % here)
+             "codes start with 1 to 9. Pick a worktree whose code starts "
+             "with a letter from A to V." % here)
+    if owner == "antigravity":
+        deny("%s is reserved for Antigravity, which is given the worktrees "
+             "whose codes start with W to Z. Pick a worktree whose code "
+             "starts with a letter from A to V." % here)
 
     own_id = payload.get("session_id")
     sessions = live()

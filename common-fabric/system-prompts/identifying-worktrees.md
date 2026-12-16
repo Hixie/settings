@@ -77,16 +77,18 @@ See also: [settings repository](settings.md)
 If you have not been given explicit instructions identifying a specific worktree, you may select an unused one for 
 yourself.
 
-An unused worktree is one that no other session (in Codex or Claude) is using, and that has no active work (you 
-may `git fetch` and check if the latest branch has been merged to determine this).
+An unused worktree is one that no other session (in Codex, Claude, or Antigravity) is using, and that has no active
+work (you may `git fetch` and check if the latest branch has been merged to determine this).
 
 In the absence of more specific instruction, select worktree codes following this pattern:
 
+- 0 to 0Z: reserved, not used (0 collides with dogfood's port offset, and leading zeros collide in base 36).
 - 10 to 1Z: for use by Codex for [production and red main fixes](prodred.md).
 - 20 to 2Z: for use by Codex for deflaking.
 - 30 to 3Z: for use by Codex for Dashboard-related work.
 - 40 to 9Z: for use by Codex for any other work.
 - 4-9: for use by Codex for new work started by the user.
+- A0-AZ: for use by Claude for work related to agent instructions or other repo management issues.
 - C0-CZ: for use by Claude for CFC-related work.
 - D0-DZ: for use by Claude for Dashboard work.
 - E0-EZ: for use by Claude for [production and red main fixes](prodred.md) and other bug fixing tasks.
@@ -96,18 +98,19 @@ In the absence of more specific instruction, select worktree codes following thi
 - T0-TZ: for use by Claude for timeout-related, sleep-related, or retry-loop-related issues.
 - U0-UZ: for use by Claude for user-facing improvements.
 - V0-VZ: for use by Claude for work related to `cf view`.
-- Z0-ZZ: for use by Claude for work related to agent instructions or other repo management issues.
-- B, H, J, L, M, N, P, Q, S, W, X, Y: for use by Claude for new work started by the user.
+- B, H, I, J, K, L, M, N, O, P, Q, S: for use by Claude for new work started by the user.
 - B0-BZ, H0-HZ, J0-JZ, etc: for use by Claude for follow-up work from another session in the same range.
+- W, X, Y, Z: for use by Antigravity for new work started by the user.
+- W0-WZ, X0-XZ, Y0-YZ, Z0-ZZ: for use by Antigravity for follow-up work from another session in the same range.
 
 When selecting worktrees across repos for related work, prefer using the same worktree code in each. When the user 
 starts a session that involves starting other sessions, i.e. a coordinating session, prefer using one of the 
 single-character worktree codes and keep all subsequent work within worktrees with the same prefix.
 
-`~/bin/agent-sessions free REPO --harness HARNESS [--prefix X]` lists the worktrees of REPO that no session claims 
-or is stacked on and that no pending card names, that have no uncommitted changes, and whose checked-out commit is 
-on the main branch as last fetched, keeping only the codes set aside for HARNESS (`claude` or `codex`), and, with 
-`--prefix`, only those that start with X. Take X from the guidelines above.
+`~/bin/agent-sessions free REPO --harness HARNESS [--prefix X]` lists the worktrees of REPO that no session claims
+or is stacked on and that no pending card names, that have no uncommitted changes, and whose checked-out commit is
+on the main branch as last fetched, keeping only the codes set aside for HARNESS (`claude`, `codex`, or
+`antigravity`), and, with `--prefix`, only those that start with X. Take X from the guidelines above.
 
 `~/bin/agent-sessions worktrees IDENT` lists the sessions that claim the worktree with identifier IDENT or are 
 stacked on it, and the pending cards that name it. See [agent-sessions](agent-sessions.md).

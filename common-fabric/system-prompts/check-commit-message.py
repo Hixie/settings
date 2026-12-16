@@ -7,7 +7,7 @@ loses its last few words on the web. This holds the subject inside 72 and the
 body inside 72.
 
 Usage:
-    python3 ~/.claude/check-commit-message.py [--fix] [--width N] MESSAGE_FILE
+    ~/bin/check-commit-message [--fix] [--width N] MESSAGE_FILE
 
 --fix rewraps ordinary prose and list items. It keeps a section label such as
 PROBLEM on a line of its own, leaves indented blocks, fenced code, quotes, and

@@ -1,0 +1,61 @@
+{
+  "deny-tools": {
+    "PreToolUse": [
+      {
+        "matcher": "ask_question|search_marketplace|invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "../hooks/deny-tools.py"
+          }
+        ]
+      }
+    ]
+  },
+  "dashboard-announcement": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "../hooks/dashboard-announcement.py"
+      }
+    ]
+  },
+  "battery-notice": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "../hooks/battery-notice.py"
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "../hooks/battery-notice.py"
+      }
+    ]
+  },
+  "stop-title-state": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "../hooks/stop-title-state.py"
+      }
+    ]
+  },
+  "longrun": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "/Users/ianh/dev/contraptions/longrun/longrun.py hook"
+      }
+    ]
+  },
+  "antigravity-inbox": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "/Users/ianh/bin/send-antigravity-session hook"
+      }
+    ]
+  }
+}

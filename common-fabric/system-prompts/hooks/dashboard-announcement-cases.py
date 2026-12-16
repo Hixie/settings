@@ -143,16 +143,66 @@ def parallel_hooks(count):
 
 
 def session_start_sources():
-    """Returns the sources of SessionStart for which settings.json runs the
-    hook."""
+    """Returns the sources of SessionStart for which claude/settings.json runs
+    the hook."""
     with open(os.path.join(os.path.dirname(os.path.dirname(HOOK)),
-                           "settings.json"), encoding="utf-8") as f:
+                           "claude", "settings.json"), encoding="utf-8") as f:
         entries = json.load(f)["hooks"]["SessionStart"]
     return [source for source in SESSION_SOURCES
             if any(re.fullmatch(entry.get("matcher", ".*"), source)
                    and any(os.path.basename(hook["command"]) == os.path.basename(HOOK)
                            for hook in entry["hooks"])
                    for entry in entries)]
+
+
+def antigravity_cases():
+    passed = True
+    with tempfile.TemporaryDirectory() as home:
+        artifact = os.path.join(home, "brain", "conv-1")
+        tpath = os.path.join(artifact, ".system_generated", "logs", "transcript.jsonl")
+        os.makedirs(os.path.dirname(tpath), exist_ok=True)
+        payload = {
+            "conversationId": "conv-1",
+            "transcriptPath": tpath,
+            "artifactDirectoryPath": artifact,
+            "hookEventName": "PreInvocation",
+            "invocationNum": 0,
+        }
+
+        def run_once(contents):
+            write_message(home, contents)
+            res = subprocess.run(
+                [sys.executable, HOOK],
+                input=json.dumps(payload),
+                capture_output=True,
+                text=True,
+                env={**os.environ, "HOME": home},
+            )
+            if res.returncode != 0:
+                return "exit %d: %s" % (res.returncode, res.stderr)
+            if not res.stdout.strip():
+                return None
+            out = json.loads(res.stdout)
+            steps = out.get("injectSteps") or []
+            if len(steps) != 1 or list(out.keys()) != ["injectSteps"]:
+                return "unexpected shape: %r" % out
+            return steps[0]["systemMessage"]["systemMessage"].replace(home, "HOME")
+
+        passed &= check("antigravity PreInvocation with no message", None, run_once(None))
+        passed &= check("antigravity PreInvocation message appears", NEW("Main is red."), run_once("Main is red."))
+        passed &= check("antigravity PreInvocation same message", None, run_once("Main is red."))
+        passed &= check("antigravity PreInvocation message cleared", CLEARED, run_once(None))
+
+    with open(os.path.join(os.path.dirname(os.path.dirname(HOOK)),
+                           "gemini", "config", "hooks.json"), encoding="utf-8") as f:
+        gemini_hooks = json.load(f)
+    cmds = [h["command"] for h in gemini_hooks["dashboard-announcement"]["PreInvocation"]]
+    passed &= check(
+        "gemini hooks.json registers dashboard-announcement on PreInvocation",
+        True,
+        any(os.path.basename(c) == os.path.basename(HOOK) for c in cmds),
+    )
+    return passed
 
 
 def check(description, expected, actual):
@@ -175,6 +225,7 @@ def main():
                     parallel_hooks(16))
     passed &= check("runs at SessionStart after compacting or clearing only",
                     ["clear", "compact"], session_start_sources())
+    passed &= antigravity_cases()
     sys.exit(0 if passed else 1)
 
 

@@ -2021,5 +2021,318 @@ class MessageModeGate(unittest.TestCase):
         self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
 
 
+class Antigravity(unittest.TestCase):
+    def test_conversations_transcripts_search_and_free_ranges(self):
+        with tempfile.TemporaryDirectory() as home:
+            gate_dst = os.path.join(home, ".claude", "hooks", "spawn-task-gate.py")
+            os.makedirs(os.path.dirname(gate_dst), exist_ok=True)
+            shutil.copy2(REAL_GATE, gate_dst)
+
+            labs = os.path.join(home, "dev", "commonfabric", "labs")
+            root = os.path.join(labs, "root")
+            os.makedirs(root)
+            subprocess.run(["git", "-C", root, "init", "-q", "-b", "main"], check=True)
+            subprocess.run(["git", "-C", root, "config", "user.email", "t@example.com"], check=True)
+            subprocess.run(["git", "-C", root, "config", "user.name", "Test"], check=True)
+            subprocess.run(["git", "-C", root, "commit", "-q", "--allow-empty", "-m", "init"], check=True)
+            subprocess.run(["git", "-C", root, "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+            for code in ("01", "11", "A1", "W1", "W2"):
+                subprocess.run(["git", "-C", root, "worktree", "add", "-q", "--detach",
+                                os.path.join(labs, code), "HEAD"], check=True)
+
+            agy = os.path.join(home, ".gemini", "antigravity")
+            os.makedirs(agy)
+            db_path = os.path.join(agy, "conversation_summaries.db")
+            with sqlite3.connect(db_path) as db:
+                db.execute(
+                    "CREATE TABLE conversation_summaries ("
+                    "conversation_id TEXT PRIMARY KEY, title TEXT, preview TEXT, "
+                    "workspace_uris TEXT, status TEXT, parent_conversation_id TEXT, "
+                    "nesting_depth INTEGER, not_fully_idle INTEGER, killed INTEGER, "
+                    "last_modified_time TEXT)"
+                )
+                db.execute(
+                    "CREATE TABLE conversations_fts (conversation_id TEXT, archived INTEGER)"
+                )
+                recent = stamp(5)
+                db.executemany(
+                    "INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        ("agy-1", "W1: 🧱 Neon work", "Neon preview",
+                         json.dumps(["file://" + os.path.join(labs, "W1")]),
+                         "CASCADE_RUN_STATUS_IDLE", "", 0, 0, 0, recent),
+                        ("agy-peer", "💬 Peer session", "Peer preview", "[]",
+                         "CASCADE_RUN_STATUS_IDLE", "", 0, 0, 0,
+                         "2020-01-01T00:00:00Z"),
+                        ("agy-interrupted", "W3: 🧱 Cut off", "", "[]",
+                         "CASCADE_RUN_STATUS_IDLE", "", 0, 0, 0, recent),
+                        ("agy-peer-unanswered", "W5: 💬 Peer woke me", "", "[]",
+                         "CASCADE_RUN_STATUS_IDLE", "", 0, 0, 0, recent),
+                        ("agy-running", "W4: 🧱 Running", "", "[]",
+                         "CASCADE_RUN_STATUS_RUNNING", "", 0, 0, 0, recent),
+                        ("agy-sub", "W2: 🧱 Subagent", "", "[]",
+                         "CASCADE_RUN_STATUS_IDLE", "agy-1", 1, 0, 0, recent),
+                        ("agy-arch", "W2: 🪻 Archived", "", "[]",
+                         "CASCADE_RUN_STATUS_IDLE", "", 0, 0, 0, recent),
+                    ],
+                )
+                db.executemany(
+                    "INSERT INTO conversations_fts VALUES (?, ?)",
+                    [
+                        ("agy-1", 0), ("agy-peer", 0), ("agy-interrupted", 0),
+                        ("agy-peer-unanswered", 0), ("agy-running", 0), ("agy-arch", 1),
+                    ],
+                )
+
+            def write_transcript(cid, records):
+                path = os.path.join(agy, "brain", cid, ".system_generated", "logs", "transcript.jsonl")
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as handle:
+                    for rec in records:
+                        handle.write(json.dumps(rec) + "\n")
+
+            write_transcript("agy-1", [
+                {
+                    "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT",
+                    "status": "DONE", "created_at": "2026-12-14T20:00:00Z",
+                    "content": "<USER_REQUEST>\ninspect the platypus\n</USER_REQUEST>",
+                },
+                {
+                    "step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE",
+                    "status": "DONE", "created_at": "2026-12-14T20:00:10Z",
+                    "model": "gemini-4-hydrogen-tiered-high",
+                    "tool_calls": [
+                        {
+                            "name": "run_command",
+                            "args": {
+                                "CommandLine": json.dumps(
+                                    'cat <<\'EOF\' > /tmp/b.txt\ndon\'t panic\nEOF\n'
+                                    'FOO=1 ~/bin/antigravity-session start --title="🍄 Spawned child" '
+                                    '--prompt="check the otter"; '
+                                    '/usr/local/bin/antigravity-session start --title "🐝 Second" '
+                                    '--prompt-file=/tmp/b.txt && '
+                                    'echo ~/bin/antigravity-session start --title "Ignored echo" --prompt "no"\n'
+                                    '~/bin/antigravity-session title "not a start"\n'
+                                    '~/bin/antigravity-session start --title "unterminated'
+                                ),
+                            },
+                        },
+                    ],
+                },
+                {
+                    "step_index": 2, "source": "MODEL", "type": "GENERIC",
+                    "status": "DONE", "created_at": "2026-12-14T20:00:11Z",
+                    "content": "Command exited with code 0.\n\nCommand output:\nchild-1\t🍄 Spawned child\n",
+                },
+                {
+                    "step_index": 3, "source": "MODEL", "type": "PLANNER_RESPONSE",
+                    "status": "DONE", "created_at": "2026-12-14T20:00:15Z",
+                    "model": "gemini-4-neon-high",
+                    "tool_calls": [
+                        {
+                            "name": "run_command",
+                            "args": {
+                                "CommandLine": json.dumps(
+                                    '~/bin/antigravity-session start --title "🍄 Failed child" --prompt "nope"'
+                                ),
+                            },
+                        },
+                    ],
+                },
+                {
+                    "step_index": 4, "source": "MODEL", "type": "GENERIC",
+                    "status": "DONE", "created_at": "2026-12-14T20:00:16Z",
+                    "content": "Command exited with code 127.\n",
+                },
+                {
+                    "step_index": 5, "source": "MODEL", "type": "GENERIC",
+                    "status": "DONE", "created_at": "2026-12-14T20:00:20Z",
+                    "content": 'Created the following subagent:\n{\n  "conversationId":  "sub-abc"\n}',
+                },
+                {
+                    "step_index": 6, "source": "MODEL", "type": "PLANNER_RESPONSE",
+                    "status": "DONE", "created_at": "2026-12-14T20:00:25Z",
+                    "model": "gemini-4-neon-high",
+                    "tool_calls": [
+                        {
+                            "name": "send_message",
+                            "args": {
+                                "Recipient": json.dumps("agy-peer"),
+                                "Message": '"say \\"banana\\" \\u2705 secret-peer-token\\u26',
+                            },
+                        },
+                        {
+                            "name": "send_message",
+                            "args": {
+                                "Recipient": json.dumps("sub-abc"),
+                                "Message": json.dumps("subagent follow-up"),
+                            },
+                        },
+                        {
+                            "name": "send_message",
+                            "args": {
+                                "Recipient": json.dumps("agy-1/task-9"),
+                                "Message": json.dumps("task recipient ignored"),
+                            },
+                        },
+                    ],
+                },
+                {
+                    "step_index": 7, "source": "MODEL", "type": "PLANNER_RESPONSE",
+                    "status": "DONE", "created_at": "2026-12-14T20:00:27Z",
+                    "model": "gemini-4-neon-high",
+                    "tool_calls": [
+                        {
+                            "name": "send_message",
+                            "args": {
+                                "Recipient": json.dumps("agy-peer"),
+                                "Message": json.dumps("failed peer message"),
+                            },
+                        },
+                    ],
+                },
+                {
+                    "step_index": 8, "source": "MODEL", "type": "GENERIC",
+                    "status": "ERROR", "created_at": "2026-12-14T20:00:28Z",
+                    "content": "delivery failed",
+                },
+                {
+                    "step_index": 9, "source": "SYSTEM", "type": "SYSTEM_MESSAGE",
+                    "status": "DONE", "created_at": "2026-12-14T20:00:30Z",
+                    "content": (
+                        "<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-14T20:00:30Z "
+                        "sender=agy-peer priority=MESSAGE_PRIORITY_HIGH "
+                        "content=peer says raspberry secret-recv-token\n</SYSTEM_MESSAGE>"
+                        "\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-14T20:00:30Z "
+                        "sender=agy-peer priority=MESSAGE_PRIORITY_HIGH "
+                        "content=second peer block\n</SYSTEM_MESSAGE>"
+                    ),
+                },
+                {
+                    "step_index": 10, "source": "SYSTEM", "type": "SYSTEM_MESSAGE",
+                    "status": "DONE", "created_at": "2026-12-14T20:00:31Z",
+                    "content": (
+                        "<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-14T20:00:31Z "
+                        "sender=sub-abc priority=MESSAGE_PRIORITY_HIGH "
+                        "content=subagent report\n</SYSTEM_MESSAGE>"
+                    ),
+                },
+                {
+                    "step_index": 11, "source": "SYSTEM", "type": "SYSTEM_MESSAGE",
+                    "status": "DONE", "created_at": "2026-12-14T20:00:32Z",
+                    "content": (
+                        "<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-14T20:00:32Z "
+                        "sender=agy-1/task-9 priority=MESSAGE_PRIORITY_HIGH "
+                        "content=task done\n</SYSTEM_MESSAGE>"
+                    ),
+                },
+                {
+                    "step_index": 12, "source": "MODEL", "type": "PLANNER_RESPONSE",
+                    "status": "DONE", "created_at": "2026-12-14T20:01:00Z",
+                    "model": "gemini-4-neon-high",
+                    "content": "the platypus is healthy",
+                },
+            ])
+            write_transcript("agy-peer", [
+                {
+                    "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT",
+                    "status": "DONE", "created_at": "2020-01-01T00:00:00Z",
+                    "content": "<USER_REQUEST>\nhello\n</USER_REQUEST>",
+                },
+                {
+                    "step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE",
+                    "status": "DONE", "created_at": "2020-01-01T00:00:10Z",
+                    "model": "gemini-4-neon-high",
+                    "content": "done",
+                },
+            ])
+            write_transcript("agy-interrupted", [
+                {
+                    "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT",
+                    "status": "DONE", "created_at": recent,
+                    "content": "<USER_REQUEST>\nkeep going\n</USER_REQUEST>",
+                },
+            ])
+            write_transcript("agy-peer-unanswered", [
+                {
+                    "step_index": 0, "source": "MODEL", "type": "PLANNER_RESPONSE",
+                    "status": "DONE", "created_at": recent,
+                    "model": "gemini-4-neon-high",
+                    "content": "earlier reply",
+                },
+                {
+                    "step_index": 1, "source": "SYSTEM", "type": "SYSTEM_MESSAGE",
+                    "status": "DONE", "created_at": recent,
+                    "content": (
+                        "<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-14T20:00:30Z "
+                        "sender=agy-1 priority=MESSAGE_PRIORITY_HIGH "
+                        "content=please respond\n</SYSTEM_MESSAGE>"
+                    ),
+                },
+            ])
+
+            env = {k: v for k, v in os.environ.items()
+                   if k not in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "ANTIGRAVITY_APP_DATA_DIR")}
+            env["HOME"] = home
+
+            def call(*argv):
+                res = subprocess.run([sys.executable, TOOL, "--json", *argv],
+                                     capture_output=True, text=True, env=env)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                return json.loads(res.stdout)
+
+            listed = call("list", "--harness", "antigravity")
+            by_id = {r["id"]: r for r in listed}
+            self.assertEqual(
+                set(by_id),
+                {"agy-1", "agy-peer", "agy-interrupted", "agy-peer-unanswered", "agy-running"},
+            )
+            self.assertEqual(by_id["agy-1"]["worktrees"], ["W1"])
+            self.assertEqual(by_id["agy-1"]["status"], "open")
+            self.assertEqual(by_id["agy-1"]["model"], "gemini-4-neon-high")
+            self.assertIsNone(by_id["agy-interrupted"]["model"])
+            self.assertIsNone(by_id["agy-running"]["model"])
+
+            shown = call("show", "--session", "agy-1")
+            self.assertEqual(shown[0]["lastTurn"], "finished")
+            self.assertEqual(shown[0]["model"], "gemini-4-neon-high")
+
+            tr = call("transcript", "--session", "agy-1")
+            self.assertEqual(
+                [(m["kind"], m["session"], m["text"]) for m in tr[0]["messages"]],
+                [
+                    ("user", None, "inspect the platypus"),
+                    ("started", None, "🍄 Spawned child\n\ncheck the otter"),
+                    ("started", None, "🐝 Second\n\n(prompt file: /tmp/b.txt)"),
+                    ("sent", "agy-peer", 'say "banana" ✅ secret-peer-token'),
+                    ("received", "agy-peer", "peer says raspberry secret-recv-token"),
+                    ("received", "agy-peer", "second peer block"),
+                    ("agent", None, "the platypus is healthy"),
+                ],
+            )
+
+            hits = call("search", "platypus", "--harness", "antigravity")
+            self.assertEqual([h["id"] for h in hits], ["agy-1"])
+            # Peer SYSTEM_MESSAGE and send_message are excluded from search
+            self.assertEqual(call("search", "secret-peer-token", "--harness", "antigravity"), [])
+            self.assertEqual(call("search", "secret-recv-token", "--harness", "antigravity"), [])
+
+            woke = {r["id"]: r["action"] for r in call("wake", "--harness", "antigravity")}
+            self.assertEqual(
+                woke,
+                {
+                    "agy-interrupted": "wake",
+                    "agy-peer-unanswered": "wake",
+                    "agy-peer": "reorient",
+                },
+            )
+
+            self.assertEqual([r["worktree"] for r in call("free", "labs", "--harness", "antigravity")], ["W2"])
+            self.assertEqual([r["worktree"] for r in call("free", "labs", "--harness", "claude")], ["A1"])
+            self.assertEqual([r["worktree"] for r in call("free", "labs", "--harness", "codex")], ["11"])
+            self.assertEqual([r["worktree"] for r in call("free", "labs")], ["11", "A1", "W2"])
+            self.assertEqual(call("free", "labs", "--prefix", "0"), [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

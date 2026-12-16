@@ -10,7 +10,7 @@ information you have collected to the topic. If you do not, file a topic describ
 clearly states that there is active work on this issue, report to the user who is doing the work, and stop these 
 steps.
 
-2. Check local agent sessions (Claude, Codex) for one working on this issue, for example with 
+2. Check local agent sessions (Claude, Codex, Antigravity) for one working on this issue, for example with 
 `~/bin/agent-sessions search REGEX` (see [agent-sessions](agent-sessions.md)). If there is one, send it a message 
 informing it of the information you have found, anything relevant you found in the laundry, and then report to the 
 user which session is doing the work, and stop these steps.
@@ -18,8 +18,8 @@ user which session is doing the work, and stop these steps.
 3. [Start a new session](starting-new-sessions.md) to work on the problem. Tell that session everything you have 
 found about the issue, including anything you found in the laundry. Tell it to follow the steps below. Do not 
 update the laundry to say that you have started work on it, the session itself will do that (this avoids claiming 
-to be working on an issue when the work has not started). For labs sessions, prefer a worktree in the range 1-9 
-(for Codex) or E0-EZ (for Claude).
+to be working on an issue when the work has not started). For labs sessions, prefer a worktree in the range 10-1Z 
+(for Codex), E0-EZ (for Claude), or W0-ZZ (for Antigravity).
 
 
 ## Handling a failure

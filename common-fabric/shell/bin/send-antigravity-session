@@ -1,0 +1,494 @@
+#!/usr/bin/env python3
+"""Send a message to a running Antigravity conversation, wait for one, or
+remind a conversation ending in 🐤 with a worktree to wait for one.
+
+Usage:
+    send-antigravity-session FROM CONVERSATION-ID MESSAGE
+    send-antigravity-session wait [--conversation ID]
+    send-antigravity-session hook
+
+Each listening conversation holds a POSIX write lock on
+$ANTIGRAVITY_APP_DATA_DIR/inbox/ID.lock (recording its PID once listening)
+and listens on a 0600 Unix domain socket at
+$ANTIGRAVITY_APP_DATA_DIR/inbox/ID.sock (defaulting ANTIGRAVITY_APP_DATA_DIR
+to ~/.gemini/antigravity). Running `wait` as a background command blocks on
+kqueue with zero polling until a sender delivers a message, prints it
+wrapped in <cross-session-message>, and exits 0 so Antigravity wakes the
+conversation automatically; it also cleans up and exits 1 if its owner
+process exits.
+
+Running `hook` as an Antigravity Stop hook asks a top-level conversation
+ending in state 🐤 with an active worktree to start `wait` if no waiter is
+running, so `send-pr` can deliver pull request URLs to babysit.
+"""
+
+from contextlib import closing
+import fcntl
+import html
+import json
+import os
+import re
+import select
+import signal
+import socket
+import sqlite3
+import struct
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+MAX_MESSAGE_BYTES = 1024 * 1024
+
+NOT_WAITING = (
+    "Your state is 🐤 with an active worktree, but no "
+    "`~/bin/send-antigravity-session wait` command is running for this "
+    "conversation, so `send-pr` cannot reach you. Start "
+    "`~/bin/send-antigravity-session wait` in the background "
+    "(`WaitMsBeforeAsync: 500`, `IsDaemon: false`, plus `BypassSandbox: true` "
+    "if `run_command` accepts it), then end your turn in 🐤."
+)
+
+# A single worktree identifier: letters (including non-ASCII repository marks
+# such as ℂ and ω), digits, hyphens, underscores, hash marks, and dots.
+WORKTREE_ID = re.compile(r"^[\w#.-]+$")
+
+# macOS struct flock: l_start (int64), l_len (int64), l_pid (int32),
+# l_type (int16), l_whence (int16).
+_FLOCK_FMT = "qqihh"
+_WRLCK = struct.pack(_FLOCK_FMT, 0, 0, 0, fcntl.F_WRLCK, os.SEEK_SET)
+
+
+class _Terminated(BaseException):
+    def __init__(self, signum):
+        self.signum = signum
+
+
+def app_data_dir(override=None):
+    return (
+        override
+        or os.environ.get("ANTIGRAVITY_APP_DATA_DIR")
+        or os.path.expanduser("~/.gemini/antigravity")
+    )
+
+
+def validate_conversation_id(cid):
+    return (
+        isinstance(cid, str)
+        and bool(cid)
+        and "\x00" not in cid
+        and os.path.basename(cid) == cid
+        and cid not in (".", "..")
+    )
+
+
+def socket_and_lock(cid, base_dir=None):
+    directory = os.path.join(app_data_dir(base_dir), "inbox")
+    return (
+        os.path.join(directory, cid + ".sock"),
+        os.path.join(directory, cid + ".lock"),
+    )
+
+
+def is_waiting(cid, base_dir=None):
+    """Whether a live `wait` process holds the inbox lock and is listening for CID."""
+    if not validate_conversation_id(cid):
+        return False
+    sock_path, lock_path = socket_and_lock(cid, base_dir)
+    if not os.path.exists(sock_path):
+        return False
+    try:
+        with open(lock_path, "rb") as handle:
+            result = fcntl.fcntl(handle, fcntl.F_GETLK, _WRLCK)
+            _, _, pid, lock_type, _ = struct.unpack(_FLOCK_FMT, result)
+            if lock_type == fcntl.F_UNLCK or pid <= 0:
+                return False
+            return handle.read().strip() == str(pid).encode("ascii")
+    except OSError:
+        return False
+
+
+def send_message(sender, cid, message, base_dir=None):
+    """Deliver MESSAGE from SENDER to the waiting conversation CID."""
+    if not validate_conversation_id(cid):
+        sys.exit("send-antigravity-session: invalid conversation ID: %r" % (cid,))
+    payload = (
+        json.dumps({"from": sender, "message": message}, ensure_ascii=False)
+        + "\n"
+    ).encode("utf-8")
+    if len(payload) > MAX_MESSAGE_BYTES:
+        sys.exit(
+            "send-antigravity-session: message exceeds %d bytes"
+            % MAX_MESSAGE_BYTES
+        )
+    sock_path, _ = socket_and_lock(cid, base_dir)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        try:
+            conn.connect(sock_path)
+        except (FileNotFoundError, ConnectionRefusedError):
+            sys.exit(
+                "send-antigravity-session: no running Antigravity session %s "
+                "can receive messages" % cid
+            )
+        except OSError as error:
+            sys.exit(
+                "send-antigravity-session: failed to connect to Antigravity "
+                "session %s: %s" % (cid, error)
+            )
+        try:
+            conn.sendall(payload)
+            reply = b"".join(iter(lambda: conn.recv(64), b""))
+        except OSError:
+            reply = b""
+    if reply != b"ok\n":
+        sys.exit(
+            "send-antigravity-session: Antigravity session %s did not "
+            "acknowledge the message" % cid
+        )
+    return 0
+
+
+def read_delivery(conn):
+    """Read one JSON delivery line from CONN, returning (sender, message) or
+    None when the payload is empty, malformed, or exceeds MAX_MESSAGE_BYTES."""
+    with conn.makefile("rb") as stream:
+        raw = stream.readline(MAX_MESSAGE_BYTES + 1)
+    if not raw or len(raw) > MAX_MESSAGE_BYTES:
+        return None
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    if (
+        isinstance(data, dict)
+        and isinstance(data.get("from"), str)
+        and isinstance(data.get("message"), str)
+    ):
+        return data["from"], data["message"]
+    return None
+
+
+def owner_pid():
+    """PID of the process that started this job (parent of the outermost
+    process in our process group), or os.getppid() as fallback."""
+    pgid = os.getpgrp()
+    ppid = os.getppid()
+    try:
+        if ppid <= 1 or os.getpgid(ppid) != pgid:
+            return ppid
+    except ProcessLookupError:
+        return 1
+    try:
+        out = subprocess.check_output(
+            ["ps", "-eo", "pid=,ppid=,pgid="], text=True
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ppid
+    parents = {}
+    pgids = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) == 3:
+            try:
+                pid, p, g = int(parts[0]), int(parts[1]), int(parts[2])
+            except ValueError:
+                continue
+            parents[pid] = p
+            pgids[pid] = g
+    pid = os.getpid()
+    seen = {pid}
+    parent = parents.get(pid, 0)
+    while parent not in seen and pgids.get(parent) == pgid:
+        seen.add(parent)
+        pid = parent
+        parent = parents.get(pid, 0)
+    return parents.get(pid, ppid)
+
+
+def wait_for_message(cid=None):
+    """Block on kqueue until a message arrives for CID, the owner process
+    exits, or SIGTERM/SIGINT ends the waiter. Prints the delivered message and
+    returns 0, returns 1 if the owner exits, or returns 128 + signal on
+    termination."""
+    if cid is None:
+        cid = os.environ.get("ANTIGRAVITY_CONVERSATION_ID")
+        if not cid:
+            sys.exit(
+                "send-antigravity-session wait: ANTIGRAVITY_CONVERSATION_ID "
+                "is unset and --conversation was not given"
+            )
+    if not validate_conversation_id(cid):
+        sys.exit("send-antigravity-session wait: invalid conversation ID: %r" % (cid,))
+
+    owner = owner_pid()
+    if owner <= 1:
+        return 1
+
+    sock_path, lock_path = socket_and_lock(cid)
+    os.makedirs(os.path.dirname(sock_path), mode=0o700, exist_ok=True)
+
+    lock_fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+    with open(lock_fd, "r+b") as lock:
+        try:
+            fcntl.fcntl(lock, fcntl.F_SETLK, _WRLCK)
+        except (BlockingIOError, PermissionError):
+            sys.exit(
+                "send-antigravity-session wait: another waiter is already "
+                "running for %s" % cid
+            )
+
+        sigs = (signal.SIGTERM, signal.SIGINT)
+        prev = {}
+        kq = None
+
+        def handle_signal(signum, _frame):
+            for s in sigs:
+                signal.signal(s, signal.SIG_IGN)
+            raise _Terminated(signum)
+
+        try:
+            lock.seek(0)
+            lock.truncate()
+            for s in sigs:
+                prev[s] = signal.signal(s, handle_signal)
+            kq = select.kqueue()
+            try:
+                kq.control(
+                    [
+                        select.kevent(
+                            owner,
+                            select.KQ_FILTER_PROC,
+                            select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
+                            select.KQ_NOTE_EXIT,
+                        )
+                    ],
+                    0,
+                )
+            except ProcessLookupError:
+                return 1
+            try:
+                os.unlink(sock_path)
+            except FileNotFoundError:
+                pass
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+                old_umask = os.umask(0o177)
+                try:
+                    listener.bind(sock_path)
+                except OSError as error:
+                    sys.exit(
+                        "send-antigravity-session wait: failed to bind %s: %s"
+                        % (sock_path, error)
+                    )
+                finally:
+                    os.umask(old_umask)
+                listener.listen(4)
+                listener.setblocking(False)
+                kq.control(
+                    [
+                        select.kevent(
+                            listener.fileno(),
+                            select.KQ_FILTER_READ,
+                            select.KQ_EV_ADD,
+                        )
+                    ],
+                    0,
+                )
+                lock.write(str(os.getpid()).encode("ascii"))
+                lock.flush()
+
+                while True:
+                    events = kq.control(None, 4)
+                    if any(ev.filter == select.KQ_FILTER_PROC for ev in events):
+                        return 1
+                    for ev in events:
+                        if ev.filter != select.KQ_FILTER_READ:
+                            continue
+                        try:
+                            conn, _ = listener.accept()
+                        except BlockingIOError:
+                            continue
+                        with conn:
+                            conn.setblocking(True)
+                            try:
+                                delivery = read_delivery(conn)
+                            except OSError:
+                                continue
+                            if delivery is None:
+                                try:
+                                    conn.sendall(b"error\n")
+                                except OSError:
+                                    pass
+                                continue
+                            sender, message = delivery
+                            for s in sigs:
+                                signal.signal(s, signal.SIG_IGN)
+                            print(
+                                '<cross-session-message from="%s">\n%s\n'
+                                "</cross-session-message>"
+                                % (html.escape(sender, quote=True), message),
+                                flush=True,
+                            )
+                            try:
+                                conn.sendall(b"ok\n")
+                            except OSError:
+                                pass
+                            return 0
+        except _Terminated as exc:
+            return 128 + exc.signum
+        finally:
+            for s in sigs:
+                if s in prev:
+                    signal.signal(s, signal.SIG_IGN)
+            if kq is not None:
+                kq.close()
+            try:
+                lock.seek(0)
+                lock.truncate()
+            except OSError:
+                pass
+            try:
+                os.unlink(sock_path)
+            except OSError:
+                pass
+            for s, handler in prev.items():
+                signal.signal(s, handler)
+
+
+def footer_state(message):
+    for line in reversed((message or "").splitlines()):
+        words = line.split(None, 1)
+        if words:
+            return words[0]
+    return None
+
+
+def last_antigravity_message(transcript_path):
+    if not isinstance(transcript_path, str) or not transcript_path:
+        return None
+    last = None
+    try:
+        with open(transcript_path, encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if '"PLANNER_RESPONSE"' not in line:
+                    continue
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(record, dict) and record.get("type") == "PLANNER_RESPONSE":
+                    content = record.get("content")
+                    if isinstance(content, str) and content.strip():
+                        last = content
+    except OSError:
+        return None
+    return last
+
+
+def antigravity_title(cid):
+    """(title, is_subagent) for CID, or (None, False) when unavailable."""
+    address = os.environ.get("ANTIGRAVITY_LS_ADDRESS")
+    token = os.environ.get("ANTIGRAVITY_CSRF_TOKEN")
+    if address and token:
+        url = "http://%s/product.v1.ConversationService/GetConversation" % address
+        request = urllib.request.Request(
+            url,
+            data=json.dumps({"conversationId": cid}).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Connect-Protocol-Version": "1",
+                "x-antigravity-csrf-token": token,
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            if isinstance(data, dict):
+                metadata = data.get("metadata") or {}
+                if metadata.get("parentConversationId"):
+                    return None, True
+                annotations = data.get("annotations") or {}
+                state = data.get("state") or {}
+                return annotations.get("title") or state.get("summary") or "", False
+        except (urllib.error.URLError, OSError, ValueError):
+            pass
+
+    db_path = os.path.join(app_data_dir(), "conversation_summaries.db")
+    if not os.path.isfile(db_path):
+        return None, False
+    try:
+        uri = "file:%s?mode=ro" % urllib.parse.quote(db_path, safe="/")
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            row = db.execute(
+                "SELECT title, nesting_depth FROM conversation_summaries "
+                "WHERE conversation_id = ?",
+                (cid,),
+            ).fetchone()
+    except sqlite3.Error:
+        return None, False
+    if not row:
+        return None, False
+    if row[1]:
+        return None, True
+    return row[0] or "", False
+
+
+def has_worktree(title):
+    """Whether TITLE begins with a worktree list followed by a colon."""
+    return (
+        bool(title)
+        and ":" in title
+        and all(WORKTREE_ID.match(part.strip()) for part in title.split(":", 1)[0].split(","))
+    )
+
+
+def hook(payload):
+    if (
+        not isinstance(payload, dict)
+        or payload.get("hookEventName") != "Stop"
+        or payload.get("continuationActive")
+        or payload.get("terminationReason") not in (None, "", "NO_TOOL_CALL")
+    ):
+        return None
+    cid = payload.get("conversationId")
+    if not validate_conversation_id(cid):
+        return None
+    if footer_state(last_antigravity_message(payload.get("transcriptPath"))) != "🐤":
+        return None
+    if is_waiting(cid):
+        return None
+    title, is_subagent = antigravity_title(cid)
+    if is_subagent or not has_worktree(title):
+        return None
+    return {"decision": "continue", "reason": NOT_WAITING}
+
+
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
+    if args == ["hook"]:
+        try:
+            payload = json.load(sys.stdin)
+        except ValueError:
+            return 0
+        reply = hook(payload)
+        if reply:
+            json.dump(reply, sys.stdout, ensure_ascii=False)
+        return 0
+    if args == ["wait"]:
+        return wait_for_message()
+    if len(args) == 3 and args[:2] == ["wait", "--conversation"]:
+        return wait_for_message(args[2])
+    if len(args) == 3:
+        return send_message(args[0], args[1], args[2])
+    print(
+        "usage: send-antigravity-session FROM CONVERSATION-ID MESSAGE\n"
+        "       send-antigravity-session wait [--conversation ID]\n"
+        "       send-antigravity-session hook",
+        file=sys.stderr,
+    )
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

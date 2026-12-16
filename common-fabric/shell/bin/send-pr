@@ -1,8 +1,8 @@
 #!/bin/zsh -f
 
 # Send "babysit URL", where URL is the URL of a GitHub pull request, as the
-# next prompt of the Claude or Codex session that is working on the pull
-# request.
+# next prompt of the Claude, Codex, or Antigravity session that is working on
+# the pull request.
 #
 # The session is found through the checkout that has the pull request's
 # branch, as found by pr-worktree. That checkout has a worktree identifier,
@@ -14,9 +14,10 @@
 # Sessions in introspection mode, whose titles give their state as 💭, are
 # ignored throughout: they make no changes, and one forked from a session
 # keeps that session's worktree identifiers. Of the others, the candidates are
-# the running Claude sessions whose titles list the identifier, and the most
-# recently used unarchived Codex thread whose title lists it. The message is
-# sent only when there is exactly one candidate.
+# the running Claude sessions whose titles list the identifier, the most
+# recently used unarchived Codex thread whose title lists it, and the most
+# recently modified unarchived Antigravity conversation whose title lists it.
+# The message is sent only when there is exactly one candidate.
 #
 # The Claude app stops the processes of idle sessions when it needs room
 # under its limit on running sessions and when memory is short, and stops
@@ -30,7 +31,8 @@
 # A Claude session receives the message through send-claude-session, as a
 # message from another session named send-pr. A Codex thread receives the
 # message through `codex queue`, which the Codex app runs as the thread's
-# next turn.
+# next turn. An Antigravity conversation receives the message through
+# send-antigravity-session, which wakes its background inbox waiter.
 #
 # With -n, the session is described but nothing is sent.
 
@@ -41,6 +43,7 @@ program=${0:t}
 commonfabric_root=$HOME/dev/commonfabric
 claude_home=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 codex_home=${CODEX_HOME:-$HOME/.codex}
+antigravity_home=${ANTIGRAVITY_APP_DATA_DIR:-$HOME/.gemini/antigravity}
 codex_tool=/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex
 typeset -i dry_run=0
 typeset url request checkout identifier repository code listing matches
@@ -145,6 +148,26 @@ if (( ${#databases} )); then
   candidates+=(${(f)matches})
 fi
 
+if [[ -f $antigravity_home/conversation_summaries.db ]]; then
+  listing=$(command sqlite3 -json "$antigravity_home/conversation_summaries.db" "
+    select 'antigravity:' || s.conversation_id as key, s.title as name
+    from conversation_summaries s
+    left join (
+      select conversation_id, max(archived) as archived
+      from conversations_fts group by conversation_id
+    ) f on f.conversation_id = s.conversation_id
+    where coalesce(f.archived, 0) = 0
+      and coalesce(s.title, '') != ''
+      and s.nesting_depth = 0
+    order by s.last_modified_time desc") || {
+    print -u2 -- "$program: could not list the Antigravity conversations"
+    exit 1
+  }
+  matches=$(print -r -- "$listing" | command jq -r --arg id "$identifier" \
+    "first(.[] | $select_sessions)") || exit
+  candidates+=(${(f)matches})
+fi
+
 if (( ${#candidates} == 0 )); then
   matches=$(records_containing "$identifier" |
     command jq -R -r --arg id "$identifier" "fromjson? // empty
@@ -184,6 +207,9 @@ case $kind in
   codex)
     command $codex_tool queue --thread "${key#codex:}" --message "$request" \
       >/dev/null || exit
+    ;;
+  antigravity)
+    "$HOME/bin/send-antigravity-session" send-pr "${key#antigravity:}" "$request" || exit
     ;;
 esac
 print -r -- "Sent: $request"

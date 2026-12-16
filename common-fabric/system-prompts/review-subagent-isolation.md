@@ -14,8 +14,8 @@ directories in the shared session scratchpad root, to avoid collisions with othe
 
 Do not create review worktrees or scratch directories in the ~/dev/ directory hierarchy.
 
-Claude: using the Agent tool's `isolation: "worktree"` may not be appropriate; see [additional 
-guidance](claude_tools.md).
+Using a harness's built-in subagent worktree isolation (such as Claude's `isolation: "worktree"` or Antigravity's 
+`Workspace: "branch"` / `"share"`) may not be appropriate; see [additional guidance](tools.md).
 
 A reviewer that runs `git stash` or `git checkout` in a _shared_ tree can silently revert your change back to 
 HEAD, run the tests against the unfixed code, and then report a confident but false "the fix does not work, the 

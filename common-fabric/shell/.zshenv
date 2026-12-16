@@ -68,17 +68,20 @@ export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-$HOME/.config/mise}"
 
 # Coding agents write their shell commands for bash. These options make zsh
 # expand words the way bash does in the shells that run those commands.
-# Claude Code and Codex each run a command as "zsh -c", which reads only
-# this file. The test picks out a non-interactive, non-login "zsh -c" whose
-# parent is the agent: Claude Code exports its own PID as CLAUDE_PID, and
-# Codex sets CODEX_SHELL or CODEX_THREAD_ID. Both agents snapshot the login
-# environment in a login shell, which keeps zsh's defaults while it runs
-# .zprofile and .zshrc. A zsh script keeps zsh's defaults even when a
-# command execs it, because it is not a "zsh -c".
+# Claude Code, Codex, and Antigravity each run a command as "zsh -c", which
+# reads only this file. The test picks out a non-interactive, non-login
+# "zsh -c" whose parent is the agent: Claude Code exports its own PID as
+# CLAUDE_PID, Codex sets CODEX_SHELL or CODEX_THREAD_ID, and Antigravity
+# sets ANTIGRAVITY_AGENT (Antigravity's sandbox blocks /bin/ps, so an
+# exported marker keeps nested "zsh -c" calls on zsh defaults). Login
+# shells keep zsh's defaults while running .zprofile and .zshrc, and a zsh
+# script keeps zsh's defaults because it is not a "zsh -c".
 if [[ ! -o interactive && ! -o login && -n ${ZSH_EXECUTION_STRING-} ]] && {
   [[ -n ${CLAUDE_PID-} && $PPID == "$CLAUDE_PID" ]] ||
-  [[ -n ${CODEX_SHELL-}${CODEX_THREAD_ID-} && $(/bin/ps -o ucomm= -p $PPID) == codex* ]]
+  [[ -n ${CODEX_SHELL-}${CODEX_THREAD_ID-} && $(/bin/ps -o ucomm= -p $PPID) == codex* ]] ||
+  [[ -n ${ANTIGRAVITY_AGENT-} && -z ${_ANTIGRAVITY_ZSH_COMPAT-} ]]
 }; then
+  [[ -n ${ANTIGRAVITY_AGENT-} ]] && export _ANTIGRAVITY_ZSH_COMPAT=1
   setopt no_nomatch          # a glob that matches nothing stays as typed
   setopt no_bad_pattern      # so does a malformed glob, such as "(*"
   setopt no_equals           # "=word" is not a command path, so "echo ===" works

@@ -12,9 +12,8 @@ review is either addressed or rejected, every human review is either addressed o
 forwarded from you by the user, no reviewers have marked the PR as blocked, and test coverage has not regressed 
 relative to the baseline.
 
-Use `prwatch`. There are specific instructions [for Codex](prwatch_codex.md) and [for Claude](prwatch_claude.md), 
-read the relevant instructions for your harness and follow them. Do not write a monitoring script or monitor 
-GitHub directly, that costs too many tokens.
+Use `prwatch`. Read [the harness-specific prwatch instructions](prwatch_details.md) and follow them. Do not write a 
+monitoring script or monitor GitHub directly, that costs too many tokens.
 
 For a pull request in a repository of the `commonfabric` organization on GitHub, add `--github-webhook-relay 
 github-webhooks.stage.commonfabric.dev:8081` to every `prwatch` command that watches (that is, every command 

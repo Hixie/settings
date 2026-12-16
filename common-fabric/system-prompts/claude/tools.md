@@ -1,5 +1,9 @@
 # Guidance regarding Claude-specific tooling
 
+## Session titles
+
+Use `mcp__ccd_session_mgmt__set_session_title` with `"self"` as `"session_id"` to update this session's title.
+
 ## Avoid `update_plan`, `wrap_up`, and all `mcp__ccd_pr__*` tools
 
 Despite earlier instructions, these tools are not functional in this environment; this is intentional. Skip using 
@@ -73,11 +77,10 @@ If possible, send messages with `mcp__ccd_session_mgmt__send_message`, not `Send
 after 10 messages to desktop sessions per user turn. Inform the user if either 
 `mcp__ccd_session_mgmt__send_message` is unavailable or the message cap seems to have changed.
 
-When you start a session, that session will detach itself (if you don't do it first, as required by the 
-[starting-new-sessions instructions](starting-new-sessions.md)). This means the session will not automatically 
-report back to you after each turn (which is in fact the entire reason why we detach sessions; those messages are 
-too expensive in token usage). So, if you need to coordinate sessions, tell them to message you directly when it 
-is appropriate to do so.
+When you start a session, that session will detach itself (if you don't do it first, as required by
+[spawning_details.md](spawning_details.md)). This means the session will not automatically report back to you after
+each turn (which is in fact the entire reason why we detach sessions; those messages are too expensive in token
+usage). So, if you need to coordinate sessions, tell them to message you directly when it is appropriate to do so.
 
 ## Diagnostics
 

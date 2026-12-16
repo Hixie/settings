@@ -12,6 +12,7 @@ is 0 when every case decided the way it should and 1 otherwise.
 import importlib.util
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -94,6 +95,52 @@ def check(description, message, title, entrypoint, block):
     return result is None, "let through" if result is None else "blocked"
 
 
+def decide_antigravity(message, title, nesting_depth=0, continuation=False, reason="NO_TOOL_CALL"):
+    with tempfile.TemporaryDirectory() as directory:
+        tpath = os.path.join(directory, "transcript.jsonl")
+        with open(tpath, "w", encoding="utf-8") as handle:
+            if message is not None:
+                handle.write(json.dumps({
+                    "step_index": 1,
+                    "source": "MODEL",
+                    "type": "PLANNER_RESPONSE",
+                    "status": "DONE",
+                    "content": message,
+                }) + "\n")
+        db_path = os.path.join(directory, "conversation_summaries.db")
+        with sqlite3.connect(db_path) as db:
+            db.execute(
+                "CREATE TABLE conversation_summaries "
+                "(conversation_id text PRIMARY KEY, title text, nesting_depth integer)"
+            )
+            if title is not None:
+                db.execute(
+                    "INSERT INTO conversation_summaries VALUES (?, ?, ?)",
+                    (SESSION_ID, title, nesting_depth),
+                )
+        payload = {
+            "hookEventName": "Stop",
+            "conversationId": SESSION_ID,
+            "transcriptPath": tpath,
+            "continuationActive": continuation,
+            "terminationReason": reason,
+        }
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("ANTIGRAVITY_LS_ADDRESS", "ANTIGRAVITY_CSRF_TOKEN")}
+        env["ANTIGRAVITY_APP_DATA_DIR"] = directory
+        finished = subprocess.run(
+            [sys.executable, HOOK],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+    if finished.returncode != 0:
+        return "ERROR: " + finished.stderr.strip()
+    body = finished.stdout.strip()
+    return json.loads(body) if body else None
+
+
 def main():
     cases = [(description, "Done." + FOOTER % emoji, title, entrypoint, block)
              for description, emoji, title, entrypoint, block in CASES]
@@ -110,6 +157,19 @@ def main():
         failures += not passed
         print("%s  %s: %s" % ("ok  " if passed else "FAIL", description,
                               outcome))
+    agy_cases = [
+        ("antigravity matching state", "Done.\n\n🧱 0x0115", "W1: 🧱 Fix it", 0, False, "NO_TOOL_CALL", False),
+        ("antigravity different state", "Done.\n\n🐤 0x0115", "W1: 🧱 Fix it", 0, False, "NO_TOOL_CALL", True),
+        ("antigravity continuationActive skips", "Done.\n\n🐤 0x0115", "W1: 🧱 Fix it", 0, True, "NO_TOOL_CALL", False),
+        ("antigravity error termination skips", "Done.\n\n🐤 0x0115", "W1: 🧱 Fix it", 0, False, "ERROR", False),
+        ("antigravity subagent skips", "Done.\n\n🐤 0x0115", "W1: 🧱 Fix it", 1, False, "NO_TOOL_CALL", False),
+    ]
+    for description, message, title, depth, cont, reason, should_continue in agy_cases:
+        result = decide_antigravity(message, title, depth, cont, reason)
+        expected = {"decision": "continue", "reason": hook.REMINDER} if should_continue else None
+        passed = result == expected
+        failures += not passed
+        print("%s  %s: %r" % ("ok  " if passed else "FAIL", description, result))
     sys.exit(1 if failures else 0)
 
 

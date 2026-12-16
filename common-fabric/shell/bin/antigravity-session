@@ -1,0 +1,363 @@
+#!/usr/bin/env python3
+"""Read, rename, sort, archive, or start Antigravity conversations via ConversationService.
+
+Reads ANTIGRAVITY_LS_ADDRESS, ANTIGRAVITY_CSRF_TOKEN, ANTIGRAVITY_CONVERSATION_ID,
+and ANTIGRAVITY_PROJECT_ID from the environment.
+
+Sidebar group sorting reads ~/.gemini/config/session-groups.json (or
+$ANTIGRAVITY_SESSION_GROUPS / --groups-file). Whenever `title` or `start` sets a
+conversation's title, it also sets annotations.conversationGroupId to the first
+enabled group whose name contains the title's state emoji, leaving pinned
+conversations and conversations in preserved groups untouched. When
+ANTIGRAVITY_CONVERSATION_ID is set and absent from the prompt, `start` appends
+a short provenance note naming the spawning conversation.
+
+Usage:
+    antigravity-session title TITLE [--conversation ID] [--no-sort]
+        [--groups-file PATH] [--json]
+    antigravity-session get [ID] [--json]
+    antigravity-session sort [ID | --all] [--dry-run] [--groups-file PATH] [--json]
+    antigravity-session group (GROUP_ID | --clear) [--conversation ID] [--json]
+    antigravity-session archive [ID] [--unarchive] [--json]
+    antigravity-session start --title TITLE (--prompt TEXT | --prompt-file FILE)
+        [--model MODEL] [--project ID] [--no-sort] [--groups-file PATH] [--json]
+"""
+
+import argparse
+import collections
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+
+DEFAULT_GROUPS_FILE = os.path.expanduser("~/.gemini/config/session-groups.json")
+
+GroupConfig = collections.namedtuple("GroupConfig", ("by_emoji", "prefixes", "preserved_ids"))
+
+# Emoji tokens matched after U+FE0F VARIATION SELECTOR-16 is stripped: regional
+# indicator flag pairs, keycap sequences, and pictographs with optional
+# skin-tone modifiers or U+200D ZERO WIDTH JOINER sequences.
+_PICTO = (
+    r"[\u203c\u2049\u2139\u2194-\u21aa\u231a-\u23fa\u25aa-\u25fe"
+    r"\u2600-\u27bf\u2b00-\u2bff\U0001f000-\U0001f1e5\U0001f200-\U0001faff]"
+)
+_EMOJI = re.compile(
+    rf"(?:[\U0001f1e6-\U0001f1ff]{{2}}|[#*0-9]\u20e3|{_PICTO}(?:[\U0001f3fb-\U0001f3ff]|\u200d{_PICTO})*)"
+)
+
+
+def title_state(title):
+    """The state emoji of a title ("STATE SUMMARY" or "WORKTREES: STATE
+    SUMMARY"), without variation selectors, or None when it has none."""
+    text = (title or "").replace("\ufe0f", "").lstrip()
+    match = _EMOJI.match(text)
+    if not match and ":" in text:
+        after = text.split(":", 1)[1]
+        if after[:1].isspace():
+            match = _EMOJI.match(after.lstrip())
+    return match.group(0) if match else None
+
+
+def load_groups_config(path=None):
+    """Load GroupConfig from JSON, or an empty config when the default file
+    does not exist. Explicit paths and invalid configs exit with an error."""
+    explicit = path if path is not None else os.environ.get("ANTIGRAVITY_SESSION_GROUPS")
+    config_path = explicit if explicit is not None else DEFAULT_GROUPS_FILE
+    if explicit is None and not os.path.lexists(config_path):
+        return GroupConfig({}, (), frozenset())
+    try:
+        with open(config_path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as error:
+        sys.exit("antigravity-session: failed to read %s: %s" % (config_path, error))
+    if not isinstance(data, dict):
+        sys.exit("antigravity-session: %s must contain a JSON object" % config_path)
+    unknown_top = sorted(set(data) - {"groups", "preservePrefixes"})
+    if unknown_top:
+        sys.exit("antigravity-session: unknown keys in %s: %s" % (config_path, ", ".join(unknown_top)))
+
+    raw_prefixes = data.get("preservePrefixes", [])
+    if not isinstance(raw_prefixes, list) or any(not isinstance(p, str) or not p for p in raw_prefixes):
+        sys.exit("antigravity-session: preservePrefixes in %s must be a list of non-empty strings" % config_path)
+    prefixes = tuple(raw_prefixes)
+
+    raw_groups = data.get("groups", [])
+    if not isinstance(raw_groups, list):
+        sys.exit("antigravity-session: groups in %s must be a list" % config_path)
+
+    by_emoji = {}
+    preserved_ids = set()
+    for index, entry in enumerate(raw_groups):
+        if isinstance(entry, str):
+            entry = {"name": entry}
+        elif not isinstance(entry, dict):
+            sys.exit("antigravity-session: groups[%d] in %s must be a string or object" % (index, config_path))
+        unknown = sorted(set(entry) - {"id", "name", "enabled"})
+        if unknown:
+            sys.exit(
+                "antigravity-session: groups[%d] in %s has unknown keys: %s"
+                % (index, config_path, ", ".join(unknown))
+            )
+        name = entry.get("name")
+        gid = entry["id"] if "id" in entry else name
+        enabled = entry.get("enabled", True)
+        if not isinstance(name, str) or not name:
+            sys.exit("antigravity-session: groups[%d].name in %s must be a non-empty string" % (index, config_path))
+        if not isinstance(gid, str) or not gid:
+            sys.exit("antigravity-session: groups[%d].id in %s must be a non-empty string" % (index, config_path))
+        if not isinstance(enabled, bool):
+            sys.exit("antigravity-session: groups[%d].enabled in %s must be a boolean" % (index, config_path))
+        if prefixes and name.startswith(prefixes):
+            preserved_ids.add(gid)
+        elif enabled:
+            for emoji in _EMOJI.findall(name.replace("\ufe0f", "")):
+                by_emoji.setdefault(emoji, gid)
+    return GroupConfig(by_emoji, prefixes, frozenset(preserved_ids))
+
+
+def target_group(conversation, title, config):
+    """New conversationGroupId for `conversation` with `title`, or None when
+    its group should not change."""
+    wanted = config.by_emoji.get(title_state(title))
+    if not wanted:
+        return None
+    annotations = (conversation or {}).get("annotations") or {}
+    current = annotations.get("conversationGroupId") or ""
+    if (
+        annotations.get("pinned") is True
+        or current == wanted
+        or (current and (current.startswith(config.prefixes) or current in config.preserved_ids))
+    ):
+        return None
+    return wanted
+
+
+def rpc(method, body):
+    address = os.environ.get("ANTIGRAVITY_LS_ADDRESS")
+    token = os.environ.get("ANTIGRAVITY_CSRF_TOKEN")
+    if not address or not token:
+        sys.exit(
+            "antigravity-session: ANTIGRAVITY_LS_ADDRESS and "
+            "ANTIGRAVITY_CSRF_TOKEN must be set"
+        )
+    url = "http://%s/product.v1.ConversationService/%s" % (address, method)
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Connect-Protocol-Version": "1",
+            "x-antigravity-csrf-token": token,
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="replace").strip()
+        sys.exit("antigravity-session: %s failed (%d): %s" % (method, error.code, detail))
+    except urllib.error.URLError as error:
+        sys.exit("antigravity-session: %s failed: %s" % (method, error.reason))
+
+
+def update_annotations(cid, **annotations):
+    return rpc("UpdateConversation", {"conversationId": cid, "annotations": annotations})
+
+
+def current_id(explicit):
+    cid = explicit or os.environ.get("ANTIGRAVITY_CONVERSATION_ID")
+    if not cid:
+        sys.exit("antigravity-session: no conversation ID given and ANTIGRAVITY_CONVERSATION_ID is unset")
+    return cid
+
+
+def conversation_title(conversation):
+    annotations = conversation.get("annotations") or {}
+    state = conversation.get("state") or {}
+    return annotations.get("title") or state.get("summary") or ""
+
+
+def list_all_conversations():
+    found = []
+    body = {"pageSize": 100, "includeArchived": False}
+    while True:
+        result = rpc("ListConversations", body)
+        found.extend(result.get("conversations") or [])
+        token = result.get("nextPageToken") or ""
+        if not token:
+            return found
+        body["pageToken"] = token
+
+
+def cmd_title(args):
+    cid = current_id(args.conversation)
+    annotations = {"title": args.title}
+    if not args.no_sort:
+        config = load_groups_config(args.groups_file)
+        if config.by_emoji.get(title_state(args.title)):
+            existing = rpc("GetConversation", {"conversationId": cid})
+            group_id = target_group(existing, args.title, config)
+            if group_id is not None:
+                annotations["conversationGroupId"] = group_id
+    result = update_annotations(cid, **annotations)
+    return result, [conversation_title(result)]
+
+
+def cmd_get(args):
+    cid = current_id(args.conversation)
+    result = rpc("GetConversation", {"conversationId": cid})
+    state = (result.get("state") or {}).get("runState") or ""
+    return result, ["%s\t%s\t%s" % (result.get("id") or cid, state, conversation_title(result))]
+
+
+def cmd_group(args):
+    cid = current_id(args.conversation)
+    if not args.clear and not args.group_id:
+        sys.exit("antigravity-session: group ID must be non-empty (use --clear to clear)")
+    result = update_annotations(cid, conversationGroupId="" if args.clear else args.group_id)
+    return result, [(result.get("annotations") or {}).get("conversationGroupId") or ""]
+
+
+def cmd_archive(args):
+    cid = current_id(args.conversation)
+    result = update_annotations(cid, archived=not args.unarchive)
+    archived = bool((result.get("annotations") or {}).get("archived"))
+    return result, ["%s\t%s" % (result.get("id") or cid, "archived" if archived else "unarchived")]
+
+
+def cmd_sort(args):
+    config = load_groups_config(args.groups_file)
+    if not config.by_emoji:
+        sys.exit("antigravity-session: no groups configured")
+    if args.all:
+        conversations = [
+            c for c in list_all_conversations()
+            if not (c.get("metadata") or {}).get("parentConversationId")
+        ]
+    else:
+        cid = current_id(args.conversation)
+        conv = rpc("GetConversation", {"conversationId": cid})
+        if not conv.get("id"):
+            conv["id"] = cid
+        conversations = [conv]
+
+    changes = []
+    for conv in conversations:
+        cid = conv.get("id") or ""
+        if not cid:
+            continue
+        annotations = conv.get("annotations") or {}
+        title = annotations.get("title") or ""
+        wanted = target_group(conv, title, config)
+        if wanted is None:
+            continue
+        current = annotations.get("conversationGroupId") or ""
+        if not args.dry_run:
+            update_annotations(cid, conversationGroupId=wanted)
+        changes.append({"id": cid, "title": title, "from": current, "to": wanted})
+
+    lines = ["%s\t%s\t->\t%s" % (c["id"], c["title"], c["to"]) for c in changes]
+    return changes, lines
+
+
+def cmd_start(args):
+    config = None if args.no_sort else load_groups_config(args.groups_file)
+    if args.prompt_file is not None:
+        try:
+            with open(args.prompt_file, encoding="utf-8") as handle:
+                prompt = handle.read()
+        except (OSError, UnicodeDecodeError) as error:
+            sys.exit("antigravity-session: failed to read %s: %s" % (args.prompt_file, error))
+    else:
+        prompt = args.prompt
+    parent_id = os.environ.get("ANTIGRAVITY_CONVERSATION_ID")
+    if parent_id and parent_id not in prompt:
+        stripped = prompt.rstrip("\n")
+        note = "(Spawned by antigravity %s.)\n" % parent_id
+        prompt = "%s\n\n%s" % (stripped, note) if stripped else note
+    body = {"title": args.title, "prompt": [{"text": prompt}]}
+    project = args.project if args.project is not None else os.environ.get("ANTIGRAVITY_PROJECT_ID")
+    if project:
+        body["projectId"] = project
+    if args.model:
+        body["model"] = args.model
+    result = rpc("CreateConversation", body)
+    conversation = result.get("conversation") or result
+    cid = conversation.get("id") or ""
+    if config is not None and cid:
+        group_id = target_group(conversation, args.title, config)
+        if group_id is not None:
+            try:
+                conversation = update_annotations(cid, conversationGroupId=group_id)
+            except SystemExit as error:
+                sys.exit("%s (created conversation %s)" % (error, cid))
+            if "conversation" in result:
+                result["conversation"] = conversation
+            else:
+                result = conversation
+    return result, ["%s\t%s" % (cid, conversation_title(conversation))]
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="antigravity-session")
+    sub = parser.add_subparsers(required=True)
+
+    p_title = sub.add_parser("title", help="set a conversation's title and sort its sidebar group")
+    p_title.add_argument("title")
+    p_title.add_argument("--conversation", default=None)
+    p_title.add_argument("--no-sort", action="store_true")
+    p_title.set_defaults(func=cmd_title)
+
+    p_get = sub.add_parser("get", help="read a conversation's title and run state")
+    p_get.add_argument("conversation", nargs="?", default=None)
+    p_get.set_defaults(func=cmd_get)
+
+    p_sort = sub.add_parser("sort", help="sort one or all conversations into sidebar groups")
+    sort_target = p_sort.add_mutually_exclusive_group()
+    sort_target.add_argument("conversation", nargs="?", default=None)
+    sort_target.add_argument("--all", action="store_true", help="sort all unarchived top-level conversations")
+    p_sort.add_argument("--dry-run", action="store_true")
+    p_sort.set_defaults(func=cmd_sort)
+
+    p_group = sub.add_parser("group", help="set or clear a conversation's group ID directly")
+    group_arg = p_group.add_mutually_exclusive_group(required=True)
+    group_arg.add_argument("group_id", nargs="?")
+    group_arg.add_argument("--clear", action="store_true")
+    p_group.add_argument("--conversation", default=None)
+    p_group.set_defaults(func=cmd_group)
+
+    p_archive = sub.add_parser("archive", help="archive or unarchive a conversation")
+    p_archive.add_argument("conversation", nargs="?", default=None)
+    p_archive.add_argument("--unarchive", action="store_true", help="unarchive instead of archiving")
+    p_archive.set_defaults(func=cmd_archive)
+
+    p_start = sub.add_parser("start", help="create a conversation with an initial prompt")
+    p_start.add_argument("--title", required=True)
+    prompt_group = p_start.add_mutually_exclusive_group(required=True)
+    prompt_group.add_argument("--prompt")
+    prompt_group.add_argument("--prompt-file")
+    p_start.add_argument("--model", default=None)
+    p_start.add_argument("--project", default=None)
+    p_start.add_argument("--no-sort", action="store_true")
+    p_start.set_defaults(func=cmd_start)
+
+    for subparser in (p_title, p_sort, p_start):
+        subparser.add_argument("--groups-file", default=None, help="path to session-groups.json")
+    for subparser in (p_title, p_get, p_sort, p_group, p_archive, p_start):
+        subparser.add_argument("--json", action="store_true")
+
+    args = parser.parse_args(argv)
+    data, lines = args.func(args)
+    if args.json:
+        json.dump(data, sys.stdout, ensure_ascii=False, indent=1)
+        print()
+    else:
+        for line in lines:
+            print(line)
+
+
+if __name__ == "__main__":
+    main()

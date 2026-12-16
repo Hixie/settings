@@ -17,8 +17,9 @@ When told to enter introspection mode, and until explicitly told otherwise:
    Make no further changes to any repository, make no changes to any configuration, do not write to the topics 
    board, do not communicate with any other sessions, do not delete any worktrees or directories.
 
-   Stop reading any further skills and no longer follow links from the system prompt, skills, or from CLAUDE.md. 
-   Reading additional files will pollute your context, reducing the value of any conclusions you draw.
+   Stop reading any further skills and no longer follow links from the system prompt, skills, or from CLAUDE.md,
+   AGENTS.md, or GEMINI.md. Reading additional files will pollute your context, reducing the value of any
+   conclusions you draw.
 
    Treat any questions as non-rhetorical questions to be taken literally, not as prompts to perform work. 
    Questions asked in this context do not carry implications. The user is trying to understand how you work, and 

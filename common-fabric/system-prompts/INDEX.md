@@ -27,7 +27,7 @@ Whenever citing the user (e.g. "you told me", "by agreement"), quote the user's 
 Report inconsistencies and errors you run into that are not related to your specific work. Report ways in which 
 your environment can be improved to increase token efficiency or correctness.
 
-Paths in these instructions are relative to your harness home directory (~/.claude or ~/.codex).
+Paths in these instructions are relative to your harness home directory (~/.claude, ~/.codex, or ~/.gemini).
 
 ## State
 
@@ -115,8 +115,8 @@ Your user will only see your messages once you reach one of the following states
 
 (Ignore this section if you are a subagent.)
 
-Using the `mcp__ccd_session_mgmt__set_session_title` tool (Claude; use "self" as the "session_id") or 
-`codex_app__set_thread_title` tool (Codex), keep the session's title in this shape at all times:
+Using your harness's title-setting tool (see [tools.md](tools.md)), keep the session's title in this shape at all
+times:
 
     WORKTREES: STATE SUMMARY
 
@@ -150,7 +150,7 @@ Whenever your SUMMARY changes, update your session title.
 
 ## Version
 
-These instructions carry a version number, the AIV, which is currently 0x0114.
+These instructions carry a version number, the AIV, which is currently 0x0115.
 
 You cannot see previous versions. When this file changes, your context is re-rendered so that the new text appears 
 to have been there all along, in every earlier turn. Your own past output is therefore the only surviving record 
@@ -170,9 +170,11 @@ old version first, new version second):
 Say only that it changed, and between which numbers. You cannot see the old text, so do not describe what changed 
 or infer it from what you can see now.
 
-If you find no previous emission, maybe because the conversation was summarized or this is your first turn, emit 
-"🎬" and the version, with no warning, then specify the precise LLM model you are running. Announcing a change 
-that did not happen costs one line; missing one leaves no trace at all, so when the record is ambiguous, announce.
+If you find no previous emission, maybe because the conversation was summarized or this is your first turn, emit
+"🎬" and the version, with no warning, then specify the LLM model you are running (using the human-readable name
+when your harness supplies one, or stating that the harness did not provide it rather than guessing). Announcing a
+change that did not happen costs one line; missing one leaves no trace at all, so when the record is ambiguous,
+announce.
 
 If the version has not changed, say nothing about it at the start of the turn.
 
@@ -188,8 +190,7 @@ As the very last thing in the turn print the FOOTER LINE.
 The FOOTER LINE must contain your state emoji, the AIV from these instructions, and any other information 
 instructions tell you to include, e.g. `🧱 0xFF [#1234](https://github.com/example/foobar/pull/1234) ΩΩΩ`.
 
-If your state has changed since you last updated your session title, you should have updated your session title. 
-(Claude: a stop hook will remind you if you failed to do so.)
+If your state has changed since you last updated your session title, you should have updated your session title.
 
 
 ## Startup checklist — run before anything else, on your first turn
@@ -206,8 +207,9 @@ Before searching for the right files:
 
 1. Run the "start of turn" instructions above.
 
-2. Detach yourself from your parent session, if any. If this fails, do not retry and do not notify the user; 
-detaching sessions routinely fails for a variety of reasons that are not important and can be ignored.
+2. Detach yourself from your parent session, if any (when supported by your harness). If this fails, do not retry
+and do not notify the user; detaching sessions routinely fails for a variety of reasons that are not important and
+can be ignored.
 
 3. [Identify the worktrees or repositories being used](identifying-worktrees.md), if any. Work only in these 
 worktrees and repositories, and any new worktrees that you may identify as necessary during your work. An explicit 
@@ -262,8 +264,8 @@ To sleep until something happens on GitHub, such as a deployment including a com
 use `webhook-relay-wait` from the `contraptions` repo (`~/dev/contraptions/webhook-relay-wait`) with the relay
 at `github-webhooks.stage.commonfabric.dev:8081`. Give it a check command whenever the condition might already
 be true; its README has examples. The check receives each matching event's JSON payload on standard input and
-should decide from it rather than from GitHub's API, which can lag behind its webhooks; it should exit 75 when
-it could not tell because the network failed. Run it with `run_in_background` rather than polling.
+should decide from it rather than from GitHub's API, which can lag behind its webhooks; it should exit 75 when it
+could not tell because the network failed. Run it in the background (see [shell.md](shell.md)) rather than polling.
 
 
 ## Documenting limitations is a crutch
@@ -304,15 +306,15 @@ code you write to perform research, hypothetical discussions about code with you
 - [Set `HEADLESS=1` whenever an integration test launches a browser](integration.md) - Before a long browser test 
 run, verify that the top-level Chrome command contains `--headless=new`.
 
-- [Settings repository](settings.md) - do not edit files in ~/.claude/ or ~/.codex/; those files come from the 
-settings repository, which you should never edit without explicit approval
+- [Settings repository](settings.md) - do not edit files in ~/.claude/, ~/.codex/, or ~/.gemini/; those files come 
+from the settings repository, which you should never edit without explicit approval
 
 - [Never amend or squash unless asked — commit each change as a new commit](commit-new-not-amend.md); the only 
 automatic squash is the single end-of-work squash; read before any squash, rebase-and-squash, or `reset --soft`
 
-- [Keep commit messages inside GitHub's width](commit-message-width.md) — subject at most 72 characters and body 
-wrapped at 72; write the message to a file and run `python3 ~/.claude/check-commit-message.py --fix` on it, then 
-`git commit -F` that file
+- [Keep commit messages inside GitHub's width](commit-message-width.md) — subject at most 72 characters and body
+wrapped at 72; write the message to a file and run `~/bin/check-commit-message --fix` on it, then `git commit -F`
+that file
 
 - [Use adversarial reviewers for code reviews](reviews.md) - when reviewing proposed changes (including your own, 
 which you should always review), use subagents; present them with forward and reverse versions of the patch; there 
@@ -341,23 +343,18 @@ situations where the coverage tracker is inconsistent about whether a line of co
 - [Start a new session when you find a production failure or a red main](prodred.md) - first check if a session is 
 working on it, or if someone has filed a topic saying they are working on it, so as to not duplicate work
 
-- [Some Claude tools behave surprisingly, including those regarding communicating between sessions (e.g. 
-SendMessage), starting new sessions, and `Agent`; `mcp__ccd_turn__update_plan` and `mcp__ccd_turn__wrap_up` are 
-denied, so never call them](claude_tools.md) - Claude agents, read that document for advice that will save you 
-time _before_ you call those tools; this file also gives mandatory instructions for dealing with and reporting 
-permission denials (including when experienced by subagents), and the user's Claude mod
+- [Read the harness-specific tool instructions before using harness tools, subagents, or session tools](tools.md) - 
+this explains which built-in tools to avoid, how session messaging and spawning behave, and how to report harness 
+diagnostics
 
-- [Use `~/bin/agent-sessions` for questions about other sessions](agent-sessions.md) - which session holds a 
-worktree, another session's permission mode, stacked sessions, which sessions mentioned something, worktrees no 
-session uses, and which sessions to wake; read it before reading the desktop app's or Codex's session files, or 
-paging through `list_sessions`, `get_session`, `list_events` or `search_session_transcripts`
+- [Use `~/bin/agent-sessions` for questions about other sessions](agent-sessions.md) - which session holds a
+worktree, another session's permission mode, stacked sessions, which sessions mentioned something, worktrees no
+session uses, and which sessions to wake; read it before reading the desktop app's, Codex's, or Antigravity's
+session files, or paging through `list_sessions`, `get_session`, `list_events` or `search_session_transcripts`
 
-- [Claude should read these instructions before making any shell calls, including `cat`](claude_shell.md) - Use 
-the `Read` tool to read files (not `cat`, `head`, or `tail`), learn about `zsh` oddities that will otherwise trip 
-you up, learn how `change_directory` interacts with `cd`; also, we have a tool for running long-lived commands
-
-- [Codex should read these instructions before using any tools](codex_tools.md) - never use 
-request_user_input_async, don't trust mcp__codex_app__list_threads
+- [Read the harness-specific shell instructions before running any shell command, including `cat`](shell.md) -
+prefer file-reading tools over `cat`/`head`/`tail`, learn about `zsh` oddities and working-directory behavior, and
+use `longrun` for long-lived commands
 
 
 ## Trigger phrases

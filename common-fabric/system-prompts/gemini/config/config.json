@@ -1,0 +1,48 @@
+{
+  "plugins": {
+    "swarm": {
+      "enabled": true
+    }
+  },
+  "sidecars": {
+    "swarm/swarm_board": {
+      "projectId": "3d486269-4038-4dab-a081-28604ce9a868",
+      "resolvedPermissions": {},
+      "schemaVersion": 1
+    }
+  },
+  "userSettings": {
+    "autoExecutionPolicy": "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER",
+    "customThemeSeedsDark": {
+      "background": "#191914",
+      "codeForegroundOverride": "#d8d8d8",
+      "foregroundOverride": "#d8d8d8",
+      "preset": "One Dark Pro",
+      "primary": "#c6613f",
+      "primaryForegroundOverride": "#ffffff"
+    },
+    "customThemeSeedsLight": {
+      "background": "#ffffff",
+      "codeForegroundOverride": "#191919",
+      "foregroundOverride": "#191919",
+      "preset": "One Light",
+      "primary": "#c6613f",
+      "primaryForegroundOverride": "#ffffff"
+    },
+    "enableTerminalSandbox": false,
+    "globalPermissionGrants": {
+      "allow": [
+        "write_file(/Users/ianh/dev/settings/common-fabric/system-prompts/gemini/config/hooks.json)",
+        "read_file(/Users/ianh/.gemini/config/hooks.json)",
+        "command(loom)",
+        "command(/Users/ianh/dev/contraptions/longrun/longrun.py)",
+        "command(~/bin/antigravity-session)"
+      ]
+    },
+    "nonWorkspaceFileAccessPolicy": "AGENT_SETTING_POLICY_ALLOW",
+    "permissionGrantsV2Migrated": true,
+    "permissionPreset": "AGENT_PERMISSION_PRESET_TURBO",
+    "remoteControlHostname": "carthusian-local-noble-beacon",
+    "sandboxEnabledAtV2Migration": true
+  }
+}

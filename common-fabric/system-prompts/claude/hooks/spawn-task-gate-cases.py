@@ -165,19 +165,20 @@ def free(sessions, kind, names, exists):
 
 def held_by_title(sessions, kind):
     """(session ID, name) for a live session whose title names a worktree
-    of this kind, outside the range reserved for Codex, that no session
-    was started in, or None."""
+    of this kind, in Claude's range, that no session was started in, or
+    None."""
     for session in sessions:
         for found_kind, name in sorted(gate.title_worktrees(session.title)):
             directory = gate.worktree_path(kind, name)
-            if (found_kind == kind and not name[0].isdigit()
+            if (found_kind == kind and name != gate.MAIN
+                    and gate.code_harness(name) == "claude"
                     and not any(other.cwd and gate.contains(directory, other.cwd)
                                 for other in sessions)):
                 return session.id, name
     return None
 
 
-OFFER_TITLE = "ℂZQ: 🍄 Do the thing"
+OFFER_TITLE = "ℂVQ: 🍄 Do the thing"
 PARENT = gate.Session("parent", "/", "⚙️ Make offers", "Claude session",
                       "local_parent")
 WAITING = gate.Session("child", "/", OFFER_TITLE, "Claude session",
@@ -195,7 +196,7 @@ RECORDS = {
     "local_word": {"spawnedFrom": {"taskId": "task_1", "title": "Infra: 🍄 Do it",
                                    "sessionId": "local_parent"}},
     "local_mixed": {"spawnedFrom": {"taskId": "task_1",
-                                    "title": "labs, ℂZQ: 🍄 Do it",
+                                    "title": "labs, ℂVQ: 🍄 Do it",
                                     "sessionId": "local_parent"}},
 }
 
@@ -203,7 +204,7 @@ RECORDS = {
 # whether the gate is to find the session waiting for that brief.
 AWAITING = [
     ("waiting for its brief", [WAITING], PARENT, "task_1", True),
-    ("already briefed", [WAITING._replace(title="ℂZQ: ⚙️ Do the thing")],
+    ("already briefed", [WAITING._replace(title="ℂVQ: ⚙️ Do the thing")],
      PARENT, "task_1", False),
     ("another session's offer", [WAITING],
      PARENT._replace(host="local_other"), "task_1", False),
@@ -225,26 +226,26 @@ AWAITING = [
 # decision, and a phrase the decision must carry. Each brief is sent by
 # PARENT for the offer "task_1".
 BRIEFS = [
-    ("for its offer's session", [PARENT, WAITING], "Use cfs ZQ", "ALLOW", ""),
-    ("naming another worktree", [PARENT, WAITING], "Use cfs ZR", "DENY",
+    ("for its offer's session", [PARENT, WAITING], "Use cfs VQ", "ALLOW", ""),
+    ("naming another worktree", [PARENT, WAITING], "Use cfs VR", "DENY",
      "which does not name it"),
     ("after the session was briefed",
-     [PARENT, WAITING._replace(title="ℂZQ: ⚙️ Do the thing")], "Use cfs ZQ",
+     [PARENT, WAITING._replace(title="ℂVQ: ⚙️ Do the thing")], "Use cfs VQ",
      "DENY", "in use by the Claude session"),
     ("for another session's offer",
-     [PARENT._replace(host="local_other"), WAITING], "Use cfs ZQ", "DENY",
+     [PARENT._replace(host="local_other"), WAITING], "Use cfs VQ", "DENY",
      "in use by the Claude session"),
     ("for an offer naming no worktree",
      [PARENT, WAITING._replace(host="local_plain", title="🍄 Do it")],
-     "Use cfs ZQ", "ALLOW", ""),
+     "Use cfs VQ", "ALLOW", ""),
     ("for an offer titled with a word",
      [PARENT, WAITING._replace(host="local_word", title="Infra: 🍄 Do it")],
-     "Use infra ZQ", "ALLOW", ""),
+     "Use infra VQ", "ALLOW", ""),
     ("naming a main worktree",
-     [PARENT, WAITING._replace(host="local_mixed", title="labs, ℂZQ: 🍄 Do it")],
+     [PARENT, WAITING._replace(host="local_mixed", title="labs, ℂVQ: 🍄 Do it")],
      "Use labs", "ALLOW", ""),
     ("naming another main worktree",
-     [PARENT, WAITING._replace(host="local_mixed", title="labs, ℂZQ: 🍄 Do it")],
+     [PARENT, WAITING._replace(host="local_mixed", title="labs, ℂVQ: 🍄 Do it")],
      "Use specs", "DENY", "which does not name it"),
 ]
 
@@ -273,35 +274,35 @@ def brief(sessions, prompt):
                                        "prompt": prompt + "\n\nDo it."})
 
 
-def card(title, id="task_9", host="local_other", prompt="Use cfs ZQ"):
-    return gate.Card(id, title, prompt, host, "ℂZP: 🐤 Propose")
+def card(title, id="task_9", host="local_other", prompt="Use cfs VQ"):
+    return gate.Card(id, title, prompt, host, "ℂVP: 🐤 Propose")
 
 
 OTHERS = card(OFFER_TITLE)
 OWN = card(OFFER_TITLE, host="local_parent")
 WAIVED = OWN._replace(prompt="Task:\nDo it.\n\nWorktree checks waived: a reason.")
-HOLDER = gate.Session("holder", "/", "ℂZQ: 🧱 Work", "Claude session",
+HOLDER = gate.Session("holder", "/", "ℂVQ: 🧱 Work", "Claude session",
                       "local_holder")
-OTHER = gate.Session("other", "/", "ℂZP: 🐤 Propose", "Claude session",
+OTHER = gate.Session("other", "/", "ℂVP: 🐤 Propose", "Claude session",
                      "local_other")
-NAMED = ("cfs ZQ is in use by the pending card of the session \"ℂZP: 🐤 "
+NAMED = ("cfs VQ is in use by the pending card of the session \"ℂVP: 🐤 "
          "Propose\", \"%s\"" % OFFER_TITLE)
 
 # Calls that PARENT makes while cards are pending, as the label, the cards,
 # the live sessions, the arguments of the call, and the phrase a denial must
 # carry ("" when the call is to be allowed).
-PROPOSE = {"initiation": "own_initiative", "prompt": "Use cfs ZQ\n\nDo it.",
+PROPOSE = {"initiation": "own_initiative", "prompt": "Use cfs VQ\n\nDo it.",
            "title": OFFER_TITLE}
 START = {"initiation": "user_asked", "proposal_id": "task_9"}
 CARDS = [
     ("another session's", [OTHERS], [PARENT], PROPOSE, NAMED),
-    ("another session's, in a list", [card("ωZQ, ℂZQ: 🐞 Do it")], [PARENT],
-     PROPOSE, "cfs ZQ is in use by the pending card"),
+    ("another session's, in a list", [card("ωVQ, ℂVQ: 🐞 Do it")], [PARENT],
+     PROPOSE, "cfs VQ is in use by the pending card"),
     ("another session's, caller not live", [OTHERS], [], PROPOSE, NAMED),
     ("another session's, after its own", [OWN, OTHERS], [PARENT], PROPOSE, NAMED),
     ("another live session's", [OTHERS], [PARENT, OTHER], PROPOSE, NAMED),
-    ("another worktree", [card("ℂZR: 🐞 Do it")], [PARENT], PROPOSE, ""),
-    ("no worktree", [card("🐞 Do it in ℂZQ")], [PARENT], PROPOSE, ""),
+    ("another worktree", [card("ℂVR: 🐞 Do it")], [PARENT], PROPOSE, ""),
+    ("no worktree", [card("🐞 Do it in ℂVQ")], [PARENT], PROPOSE, ""),
     ("none", [], [PARENT], PROPOSE, ""),
     ("its own", [OWN], [PARENT], PROPOSE, ""),
     ("its own, user asked", [OWN], [PARENT],
@@ -315,36 +316,36 @@ CARDS = [
     ("offer, its own", [OWN], [PARENT],
      {"initiation": "offer", "title": OFFER_TITLE}, ""),
     ("brief, another session's", [OTHERS._replace(id="task_2")], [PARENT, WAITING],
-     {"proposal_id": "task_1", "prompt": "Use cfs ZQ\n\nDo it."}, ""),
+     {"proposal_id": "task_1", "prompt": "Use cfs VQ\n\nDo it."}, ""),
     ("brief, no session waiting, another session's", [OTHERS], [PARENT],
-     {"proposal_id": "task_1", "prompt": "Use cfs ZQ\n\nDo it."}, NAMED),
+     {"proposal_id": "task_1", "prompt": "Use cfs VQ\n\nDo it."}, NAMED),
     ("brief, its own offer's", [OWN._replace(id="task_1")], [PARENT, WAITING],
-     {"proposal_id": "task_1", "prompt": "Use cfs ZQ\n\nDo it."}, ""),
+     {"proposal_id": "task_1", "prompt": "Use cfs VQ\n\nDo it."}, ""),
     ("start, held, as an offer", [OWN], [PARENT, HOLDER],
-     {**START, "initiation": "offer"}, "cfs ZQ is in use by"),
+     {**START, "initiation": "offer"}, "cfs VQ is in use by"),
     ("start, free", [OWN], [PARENT], START, ""),
     ("start, caller not live", [OTHERS], [], START, ""),
     ("start, held", [OWN], [PARENT, HOLDER], START,
-     "cfs ZQ is in use by the Claude session \"ℂZQ: 🧱 Work\""),
+     "cfs VQ is in use by the Claude session \"ℂVQ: 🧱 Work\""),
     ("start, held, waived", [WAIVED], [PARENT, HOLDER], START, ""),
     ("start, named by another's card too",
      [OWN, OTHERS._replace(id="task_2")], [PARENT], START, ""),
     ("start, in its own worktree", [OWN],
-     [PARENT._replace(title="ℂZQ: 🧱 Work")], START, "this session is working in"),
+     [PARENT._replace(title="ℂVQ: 🧱 Work")], START, "this session is working in"),
     ("title's other worktree held", [], [PARENT, HOLDER],
-     {**PROPOSE, "prompt": "Use weaver ZQ\n\nDo it.", "title": "ωZQ, ℂZQ: 🐞 Do it"},
-     "cfs ZQ is in use by"),
+     {**PROPOSE, "prompt": "Use weaver VQ\n\nDo it.", "title": "ωVQ, ℂVQ: 🐞 Do it"},
+     "cfs VQ is in use by"),
     ("title's other worktree named", [OTHERS], [PARENT],
-     {**PROPOSE, "prompt": "Use weaver ZQ\n\nDo it.", "title": "ωZQ, ℂZQ: 🐞 Do it"},
+     {**PROPOSE, "prompt": "Use weaver VQ\n\nDo it.", "title": "ωVQ, ℂVQ: 🐞 Do it"},
      NAMED),
     ("path, title's worktree held", [], [PARENT, HOLDER],
-     {**PROPOSE, "prompt": "Use ~/dev\n\nDo it."}, "cfs ZQ is in use by"),
-    ("same code, another repository", [card("ZQ: 🐞 Do it")], [PARENT], PROPOSE, ""),
+     {**PROPOSE, "prompt": "Use ~/dev\n\nDo it."}, "cfs VQ is in use by"),
+    ("same code, another repository", [card("VQ: 🐞 Do it")], [PARENT], PROPOSE, ""),
     ("start, second worktree held",
-     [card("ωZQ, ℂZQ: 🐞 Do it", host="local_parent")], [PARENT, HOLDER], START,
-     "cfs ZQ is in use by"),
+     [card("ωVQ, ℂVQ: 🐞 Do it", host="local_parent")], [PARENT, HOLDER], START,
+     "cfs VQ is in use by"),
     ("start, another card's worktree held",
-     [OTHERS._replace(id="task_2"), card("ℂZR: 🐞 Do it", host="local_parent")],
+     [OTHERS._replace(id="task_2"), card("ℂVR: 🐞 Do it", host="local_parent")],
      [PARENT, HOLDER], START, ""),
     ("start, names no worktree", [card("🐞 Do it", host="local_parent")],
      [PARENT, HOLDER], START, ""),
@@ -412,11 +413,11 @@ def card_file_denies():
         os.makedirs(os.path.dirname(path))
         with open(path, "w", encoding="utf-8") as handle:
             json.dump({"sessionId": "local_a", "backgroundTaskSuggestions": [
-                {"id": "task_1", "title": OFFER_TITLE, "prompt": "Use cfs ZQ"}]},
+                {"id": "task_1", "title": OFFER_TITLE, "prompt": "Use cfs VQ"}]},
                 handle)
         with mock.patch.dict(os.environ, HOME=home):
             return [run("Use cfs %s" % name, home, title="ℂ%s: ⚙️ Do it" % name)[0]
-                    for name in ("ZQ", "ZR")] == ["DENY", "ALLOW"]
+                    for name in ("VQ", "VR")] == ["DENY", "ALLOW"]
 
 
 def worker(title, cwd="/"):
@@ -687,15 +688,49 @@ def app_records_read():
                     None: {}}
 
 
+def antigravity_conversations_read():
+    """Whether the gate reads, from conversation_summaries.db, the top-level
+    conversations that have a title and have not been archived, and no
+    others."""
+    with tempfile.TemporaryDirectory() as directory:
+        path = os.path.join(directory, "conversation_summaries.db")
+        with contextlib.closing(sqlite3.connect(path)) as db:
+            db.execute(
+                "CREATE TABLE conversation_summaries "
+                "(conversation_id TEXT, title TEXT, workspace_uris TEXT, nesting_depth INTEGER)"
+            )
+            db.execute(
+                "CREATE TABLE conversations_fts "
+                "(conversation_id TEXT, archived INTEGER)"
+            )
+            db.executemany(
+                "INSERT INTO conversation_summaries VALUES (?, ?, ?, ?)",
+                [
+                    ("kept", "W1: 🧱 Work", '["file:///tmp/work"]', 0),
+                    ("subagent", "W2: 🧱 Sub", '["file:///tmp/work"]', 1),
+                    ("archived", "W3: 🧱 Old", '["file:///tmp/work"]', 0),
+                    ("untitled", "", '["file:///tmp/work"]', 0),
+                ],
+            )
+            db.executemany(
+                "INSERT INTO conversations_fts VALUES (?, ?)",
+                [("kept", 0), ("archived", 1)],
+            )
+            db.commit()
+        found = gate.antigravity_sessions(path)
+    return [(s.id, s.cwd, s.title) for s in found] == [
+        ("kept", "/tmp/work", "W1: 🧱 Work")
+    ]
+
+
 def names_in(kind):
-    """The codes of the existing worktrees of a kind, leaving out those
-    reserved for Codex."""
+    """The codes of the existing worktrees of a kind in Claude's range."""
     family = gate.families()[kind]
     for directory in sorted(glob.glob(os.path.join(family.parent, "*"))):
         name = os.path.basename(directory)
         if (os.path.isdir(directory)
                 and re.fullmatch(family.code, name, re.IGNORECASE)
-                and not name[0].isdigit()):
+                and gate.code_harness(name) == "claude"):
             yield gate.canonical(kind, name)
 
 
@@ -755,13 +790,13 @@ def cases(sessions):
     here = gate.COMMONFABRIC
     skipped = []
     existing = free_existing(sessions)
-    weaver = free(sessions, "weaver", [letter + digit for letter in "ZYXWV"
+    weaver = free(sessions, "weaver", [letter + digit for letter in "VUTSR"
                                        for digit in "9876543210"], False)
-    cfs = free(sessions, "cfs", [letter + digit for letter in "ZYXWV"
+    cfs = free(sessions, "cfs", [letter + digit for letter in "VUTSR"
                                  for digit in "9876543210"], False)
-    infra = free(sessions, "infra", [letter + digit for letter in "ZYXWV"
+    infra = free(sessions, "infra", [letter + digit for letter in "VUTSR"
                                      for digit in "9876543210"], False)
-    labs = free(sessions, "labs", [letter + digit for letter in "ZYXWV"
+    labs = free(sessions, "labs", [letter + digit for letter in "VUTSR"
                                    for digit in "9876543210"], False)
     for kind, found in (("existing", existing), ("weaver", weaver),
                         ("cfs", cfs), ("infra", infra),
@@ -852,36 +887,36 @@ def cases(sessions):
          "ALLOW"),
         ("nonexistent labs by id", "Use %s\n\nDo the thing." % labs, here,
          "ALLOW"),
-        ("nonexistent gvisor", "Use gvisor-ZQ\n\nDo the thing.", here,
+        ("nonexistent gvisor", "Use gvisor-VQ\n\nDo the thing.", here,
          "ALLOW"),
-        ("nonexistent web", "Use web-ZQ\n\nDo the thing.", here, "ALLOW"),
-        ("dotted name", "Use fbrc.social ZQ\n\nDo it.", here, "ALLOW"),
-        ("dotted name, period", "Use fbrc.social ZQ.\n\nDo it.", here,
+        ("nonexistent web", "Use web-VQ\n\nDo the thing.", here, "ALLOW"),
+        ("dotted name", "Use fbrc.social VQ\n\nDo it.", here, "ALLOW"),
+        ("dotted name, period", "Use fbrc.social VQ.\n\nDo it.", here,
          "ALLOW"),
-        ("dotted identifier", "Use fbrc.social-ZQ\n\nDo it.", here, "ALLOW"),
-        ("dotted identifier, sentence", "Use fbrc.social-ZQ. Do it.", here,
+        ("dotted identifier", "Use fbrc.social-VQ\n\nDo it.", here, "ALLOW"),
+        ("dotted identifier, sentence", "Use fbrc.social-VQ. Do it.", here,
          "ALLOW"),
-        ("dotted identifier, no dot", "Use fbrc-social-ZQ\n\nDo it.", here,
+        ("dotted identifier, no dot", "Use fbrc-social-VQ\n\nDo it.", here,
          "DENY", SESSION_ID, "does not open by naming a worktree"),
-        ("dotted identifier, other mark", "Use fbrcxsocial-ZQ\n\nDo it.",
+        ("dotted identifier, other mark", "Use fbrcxsocial-VQ\n\nDo it.",
          here, "DENY", SESSION_ID, "does not open by naming a worktree"),
         ("dotted name too long", "Use fbrc.social FOO\n\nDo it.", here,
          "DENY", SESSION_ID, "names a fbrc.social worktree as \"FOO\""),
-        ("own dotted worktree", "Use fbrc.social-ZQ\n\nDo it.",
-         os.path.join(here, "fbrc.social", "ZQ"), "DENY", SESSION_ID,
+        ("own dotted worktree", "Use fbrc.social-VQ\n\nDo it.",
+         os.path.join(here, "fbrc.social", "VQ"), "DENY", SESSION_ID,
          "this session is working in"),
-        ("title, dotted list", "Use fbrc.social-ZQ\n\nDo it.", here,
-         "ALLOW", SESSION_ID, "", "ω%s, fbrc.social-ZQ: ⚙️ Do it" % weaver),
-        ("title, other dotted worktree", "Use fbrc.social-ZQ\n\nDo it.",
-         here, "DENY", SESSION_ID, "opens with \"fbrc.social-ZQ: \"",
-         "fbrc.social-ZR: ⚙️ Do it"),
-        ("own nonexistent web", "Use web ZQ\n\nDo it.",
-         os.path.join(here, "web-weaver", "ZQ"), "DENY",
+        ("title, dotted list", "Use fbrc.social-VQ\n\nDo it.", here,
+         "ALLOW", SESSION_ID, "", "ω%s, fbrc.social-VQ: ⚙️ Do it" % weaver),
+        ("title, other dotted worktree", "Use fbrc.social-VQ\n\nDo it.",
+         here, "DENY", SESSION_ID, "opens with \"fbrc.social-VQ: \"",
+         "fbrc.social-VR: ⚙️ Do it"),
+        ("own nonexistent web", "Use web VQ\n\nDo it.",
+         os.path.join(here, "web-weaver", "VQ"), "DENY",
          SESSION_ID, "this session is working in"),
-        ("own web by full name", "Use web-weaver ZQ\n\nDo it.",
-         os.path.join(here, "web-weaver", "ZQ"), "DENY",
+        ("own web by full name", "Use web-weaver VQ\n\nDo it.",
+         os.path.join(here, "web-weaver", "VQ"), "DENY",
          SESSION_ID, "this session is working in"),
-        ("unknown repository", "Use commonfabric-web ZQ\n\nDo it.", here,
+        ("unknown repository", "Use commonfabric-web VQ\n\nDo it.", here,
          "DENY", SESSION_ID, "does not open by naming a worktree"),
         ("path to nonexistent labs", "Use %s\n\nDo it."
          % gate.worktree_path("labs", labs), here, "ALLOW"),
@@ -890,8 +925,19 @@ def cases(sessions):
          SESSION_ID, "this session is working in"),
         ("Codex range", "Use labs 42\n\nDo the thing.", here, "DENY",
          SESSION_ID, "reserved for Codex"),
-        ("Codex, one digit", "Use labs 0\n\nDo the thing.", here, "DENY",
-         SESSION_ID, "reserved for Codex"),
+        ("reserved 0, one digit", "Use labs 0\n\nDo the thing.", here, "DENY",
+         SESSION_ID, "starts with 0"),
+        ("reserved 0, two digits", "Use labs 04\n\nDo the thing.", here, "DENY",
+         SESSION_ID, "starts with 0"),
+        ("Antigravity range", "Use labs W1\n\nDo the thing.", here, "DENY",
+         SESSION_ID, "reserved for Antigravity"),
+        ("Antigravity, single letter", "Use labs Z\n\nDo the thing.", here,
+         "DENY", SESSION_ID, "reserved for Antigravity"),
+        ("Antigravity weaver", "Use ωX3\n\nDo the thing.", here, "DENY",
+         SESSION_ID, "reserved for Antigravity"),
+        ("Antigravity offer", "", here, "DENY", SESSION_ID,
+         "reserved for Antigravity", "ωW2: ⚙️ Fix the gate",
+         {"initiation": "offer"}),
         ("own worktree", "%s\n\nDo the thing." % use, path, "DENY",
          SESSION_ID, "this session is working in"),
         ("own worktree by path", "Use %s\n\nDo it." % path, path, "DENY",
@@ -1059,7 +1105,7 @@ def cases(sessions):
     codex = next(((session.title, kind, name) for session in sessions
                   if session.description == "Codex thread"
                   for kind, name in sorted(gate.title_worktrees(session.title))
-                  if not name[0].isdigit()
+                  if name != gate.MAIN and gate.code_harness(name) == "claude"
                   and next(other for other in sessions if gate.holds(
                       other, kind, name, gate.worktree_path(kind, name)))
                   is session),
@@ -1134,6 +1180,10 @@ def main():
     good = codex_threads_read()
     wrong += 0 if good else 1
     print("%-4s Codex threads that hold worktrees leave out subagents' threads"
+          % ("ok" if good else "FAIL"))
+    good = antigravity_conversations_read()
+    wrong += 0 if good else 1
+    print("%-4s Antigravity conversations that hold worktrees leave out archived and subagent ones"
           % ("ok" if good else "FAIL"))
     good = paths_through_linked_home()
     wrong += 0 if good else 1

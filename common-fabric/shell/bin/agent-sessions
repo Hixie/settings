@@ -37,6 +37,7 @@ PROCESSES = os.path.join(HOME, ".claude", "sessions")
 TRANSCRIPTS = os.path.join(HOME, ".claude", "projects")
 CODEX_TRANSCRIPTS = [os.path.join(HOME, ".codex", folder)
                      for folder in ("sessions", "archived_sessions")]
+ANTIGRAVITY_BRAIN = os.path.join(HOME, ".gemini", "antigravity", "brain")
 CACHE = os.path.join(HOME, "Library", "Caches", "agent-sessions", "desktop.json")
 
 # The fields of the desktop app's session files that this tool uses.
@@ -126,17 +127,20 @@ class Session:
     record: dict = field(default_factory=dict)
     process: dict = field(default_factory=dict)
     thread: dict = field(default_factory=dict)
+    conversation: dict = field(default_factory=dict)
 
     @property
     def archived(self):
-        return bool(self.record.get("isArchived") or self.thread.get("archived"))
+        return bool(self.record.get("isArchived") or self.thread.get("archived")
+                    or self.conversation.get("archived"))
 
     @property
     def status(self):
         """"running" for a Claude session with a process, "open" for a Codex
-        thread the hook counts, "archived" for an archived session or
-        thread, "dormant" for any other Claude session, and "untitled" for
-        any other Codex thread."""
+        thread or Antigravity conversation the hook counts, "archived" for an
+        archived session, thread, or conversation, "dormant" for any other
+        Claude session, and "untitled" for any other Codex thread or
+        Antigravity conversation."""
         if self.held:
             return "running" if self.kind == "claude" else "open"
         if self.archived:
@@ -147,9 +151,10 @@ class Session:
     def harness(self):
         """"claude-desktop" for a Claude session the desktop app started,
         whose ID starts with local_; "claude-cli" for one started from a
-        terminal, whose ID is its Claude Code session's; or "codex"."""
-        if self.kind == "codex":
-            return "codex"
+        terminal, whose ID is its Claude Code session's; "codex"; or
+        "antigravity"."""
+        if self.kind in ("codex", "antigravity"):
+            return self.kind
         return "claude-desktop" if self.id.startswith("local_") else "claude-cli"
 
     def runs_in(self, harnesses):
@@ -201,7 +206,8 @@ class Session:
     def last_activity(self):
         """When the session was last active, in milliseconds since 1970."""
         return (self.record.get("lastActivityAt") or self.process.get("updatedAt")
-                or self.thread.get("updated_at_ms"))
+                or self.thread.get("updated_at_ms")
+                or self.conversation.get("updated_at_ms"))
 
     @property
     def name(self):
@@ -224,7 +230,7 @@ class Session:
         parts = [self.title, *(self.record.get("previousTitles") or []),
                  self.record.get("lastTurnReport"), summary.get("status_detail"),
                  summary.get("needs_action"), self.thread.get("first_user_message"),
-                 self.thread.get("title")]
+                 self.thread.get("title"), self.conversation.get("preview")]
         return "\n".join(part for part in parts if part)
 
 
@@ -319,9 +325,48 @@ def codex_threads(state=gate.CODEX_STATE):
         return {row["id"]: dict(row) for row in rows}
 
 
+@cache
+def antigravity_conversations(state=gate.ANTIGRAVITY_STATE):
+    """The Antigravity conversation_summaries row for every top-level
+    conversation, by conversation ID, enriched with archived status, local
+    cwd, and updated_at_ms."""
+    if not os.path.isfile(state):
+        return {}
+    with closing(sqlite3.connect("file:%s?mode=ro" % state, uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        has_fts = bool(db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name = 'conversations_fts'"
+        ).fetchone())
+        if has_fts:
+            rows = db.execute(
+                "SELECT s.*, COALESCE(f.archived, 0) AS archived "
+                "FROM conversation_summaries s "
+                "LEFT JOIN (SELECT conversation_id, MAX(archived) AS archived "
+                "FROM conversations_fts GROUP BY conversation_id) f "
+                "ON f.conversation_id = s.conversation_id "
+                "WHERE s.nesting_depth = 0"
+            )
+        else:
+            rows = db.execute(
+                "SELECT *, 0 AS archived FROM conversation_summaries "
+                "WHERE nesting_depth = 0"
+            )
+        found = {}
+        for row in rows:
+            item = dict(row)
+            item["cwd"] = gate.antigravity_cwd(item.get("workspace_uris"))
+            modified = item.get("last_modified_time")
+            try:
+                item["updated_at_ms"] = int(parse_time(modified).timestamp() * 1000) if modified else None
+            except ValueError:
+                item["updated_at_ms"] = None
+            found[item["conversation_id"]] = item
+        return found
+
+
 def load_sessions():
-    """Every Claude session the desktop app or Claude Code knows of, and
-    every Codex thread the hook counts."""
+    """Every Claude session the desktop app or Claude Code knows of, every
+    Codex thread, and every top-level Antigravity conversation."""
     decision = io.StringIO()
     try:
         with redirect_stdout(decision):
@@ -347,10 +392,14 @@ def load_sessions():
         if sid not in hosted:
             sessions.append(Session("claude", sid, record.get("title") or "",
                                     record.get("cwd") or "", None, record))
-    held = {s.id: s for s in live if s.description != "Claude session"}
+    held_codex = {s.id: s for s in live if s.description == "Codex thread"}
     for tid, row in codex_threads().items():
         sessions.append(Session("codex", tid, row.get("name") or "",
-                                row.get("cwd") or "", held.get(tid), thread=row))
+                                row.get("cwd") or "", held_codex.get(tid), thread=row))
+    held_agy = {s.id: s for s in live if s.description == "Antigravity conversation"}
+    for cid, row in antigravity_conversations().items():
+        sessions.append(Session("antigravity", cid, row.get("title") or "",
+                                row.get("cwd") or "", held_agy.get(cid), conversation=row))
     return sessions
 
 
@@ -373,6 +422,10 @@ def transcripts(session):
     if session.kind == "codex":
         path = session.thread.get("rollout_path")
         return [p for p in (path, path + ".zst") if os.path.exists(p)][:1] if path else []
+    if session.kind == "antigravity":
+        path = os.path.join(ANTIGRAVITY_BRAIN, session.id, ".system_generated",
+                            "logs", "transcript.jsonl")
+        return [path] if os.path.exists(path) else []
     return [path for cli in session.cli_ids()
             for path in glob.glob(os.path.join(TRANSCRIPTS, "*", cli + ".jsonl"))]
 
@@ -404,7 +457,8 @@ def describe(session, full=False):
         "stackedOn": identifiers(title.bases),
         "unrecognised": title.unrecognised,
         "permissionMode": record.get("permissionMode"),
-        "model": record.get("model") or session.thread.get("model"),
+        "model": (record.get("model") or session.thread.get("model")
+                  or (antigravity_model(session) if session.kind == "antigravity" else None)),
         "cwd": session.cwd,
         "lastActivity": timestamp(session.last_activity),
     }
@@ -416,7 +470,8 @@ def describe(session, full=False):
             "cliSessionIds": session.cli_ids(),
             "pid": process.get("pid"),
             "processStatus": process.get("status"),
-            "spawnedFrom": (record.get("spawnedFrom") or {}).get("sessionId"),
+            "spawnedFrom": ((record.get("spawnedFrom") or {}).get("sessionId")
+                            or session.conversation.get("parent_conversation_id") or None),
             "previousTitles": record.get("previousTitles") or [],
             "cards": [{"id": card.id, "title": card.title} for card in session.cards],
             "summary": record.get("postTurnSummary"),
@@ -663,7 +718,7 @@ NAMESPACES = {
 }
 
 # The harnesses a session can run in, and what --harness accepts.
-HARNESSES = ("claude-desktop", "claude-cli", "codex")
+HARNESSES = ("claude-desktop", "claude-cli", "codex", "antigravity")
 HARNESS_CHOICES = ("claude",) + HARNESSES
 
 
@@ -1117,6 +1172,78 @@ def codex_turn(session, running=codex_started, threads=codex_threads):
     return "interrupted", "its turn never ended"
 
 
+def last_record_from_file(path, predicate):
+    """The last JSONL record in `path` satisfying `predicate`, or None.
+    Reads growing chunks from the end of uncompressed files and skips
+    malformed lines or unreadable files."""
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            total = handle.tell()
+            size = 1 << 16
+            while True:
+                start = max(0, total - size)
+                handle.seek(start)
+                lines = handle.read(total - start).splitlines()
+                if start > 0 and lines:
+                    lines = lines[1:]
+                for raw in reversed(lines):
+                    if not raw.strip():
+                        continue
+                    try:
+                        record = json.loads(raw)
+                    except ValueError:
+                        continue
+                    if predicate(record):
+                        return record
+                if start == 0:
+                    return None
+                size *= 2
+    except OSError:
+        return None
+
+
+def antigravity_model(session):
+    """The latest model name logged in an Antigravity conversation's
+    transcript, or None."""
+    paths = transcripts(session)
+    if not paths:
+        return None
+    last = last_record_from_file(
+        paths[0],
+        lambda r: r.get("type") == "PLANNER_RESPONSE" and bool(r.get("model")),
+    )
+    return last["model"] if last else None
+
+
+def antigravity_turn(session):
+    """How an Antigravity conversation's last turn ended, from its database
+    status and the end of its transcript."""
+    conv = session.conversation
+    if conv.get("status") == "CASCADE_RUN_STATUS_RUNNING" or conv.get("not_fully_idle"):
+        return "working", ""
+    if conv.get("killed"):
+        return "interrupted", "conversation was killed"
+    paths = transcripts(session)
+    if not paths:
+        return "unknown", "it has no transcript"
+    last = last_record_from_file(
+        paths[0],
+        lambda r: (r.get("type") in ("USER_INPUT", "PLANNER_RESPONSE")
+                   or (r.get("type") == "SYSTEM_MESSAGE"
+                       and bool(ANTIGRAVITY_SYSTEM_MESSAGE.search(r.get("content") or "")))),
+    )
+    if not last:
+        return "unknown", "its transcript has no turns"
+    if last.get("type") in ("USER_INPUT", "SYSTEM_MESSAGE"):
+        return "interrupted", "it never replied to its last message"
+    if last.get("tool_calls"):
+        return "interrupted", "a tool call never returned"
+    if last.get("status") == "DONE" and (last.get("content") or "").strip():
+        return "finished", ""
+    return "interrupted", "its reply stopped partway"
+
+
 def last_turn(session):
     """How a session's last turn ended: ("working", ""), ("interrupted",
     why), ("stopped", ""), ("finished", ""), or ("unknown", why). For a
@@ -1125,6 +1252,8 @@ def last_turn(session):
     that which start or end tasks."""
     if session.kind == "codex":
         return codex_turn(session)
+    if session.kind == "antigravity":
+        return antigravity_turn(session)
     if session.process.get("status") == "busy":
         return "working", ""
     started = session.process.get("startedAt")
@@ -1328,19 +1457,119 @@ def delivered(text, meta):
     return [("user", None, bare, None)]
 
 
+ANTIGRAVITY_USER_REQUEST = re.compile(
+    r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.DOTALL
+)
+ANTIGRAVITY_SYSTEM_MESSAGE = re.compile(
+    r"<SYSTEM_MESSAGE>\s*\[Message\]\s+timestamp=\S+\s+sender=([^\s/]+)\s+priority=\S+\s+content=(.*?)\s*</SYSTEM_MESSAGE>",
+    re.DOTALL,
+)
+ANTIGRAVITY_SUBAGENT = re.compile(
+    r'Created the following subagent:\s*\{.*?"conversationId"\s*:\s*"([^"]+)"',
+    re.DOTALL,
+)
+ANTIGRAVITY_NONZERO_EXIT = re.compile(r"(?m)^Command exited with code [1-9]\d*\b")
+SHELL_SEPARATORS = {"&&", "||", ";", "|", "&"}
+SHELL_ENV_ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+
+
+def agy_arg(arguments, key):
+    """Read a string argument from an Antigravity transcript tool call,
+    unwrapping the extra JSON string encoding Antigravity stores (including
+    values Antigravity truncated mid-string in compact transcripts)."""
+    value = (arguments or {}).get(key)
+    if not isinstance(value, str):
+        return ""
+    if value.startswith('"'):
+        for candidate in (value, value + '"', value.rsplit("\\", 1)[0] + '"'):
+            try:
+                decoded = json.loads(candidate)
+                decoded.encode("utf-8")
+                return decoded
+            except ValueError:
+                pass
+    return value
+
+
+def agy_start_calls(command):
+    """("started", None, title/brief, None) for each `antigravity-session
+    start` invocation in command position in a shell command."""
+    found = []
+    for line in command.splitlines():
+        if "antigravity-session" not in line:
+            continue
+        lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        try:
+            tokens = list(lexer)
+        except ValueError:
+            continue
+        at_cmd, i = True, 0
+        while i < len(tokens):
+            tok = tokens[i]
+            if tok in SHELL_SEPARATORS:
+                at_cmd, i = True, i + 1
+                continue
+            if at_cmd and SHELL_ENV_ASSIGN.match(tok):
+                i += 1
+                continue
+            if (at_cmd and os.path.basename(tok) == "antigravity-session"
+                    and i + 1 < len(tokens) and tokens[i + 1] == "start"):
+                i += 2
+                opts = {}
+                while i < len(tokens) and tokens[i] not in SHELL_SEPARATORS:
+                    flag, sep, val = tokens[i].partition("=")
+                    if flag in ("--title", "--prompt", "--prompt-file"):
+                        if sep:
+                            opts[flag] = val
+                        elif i + 1 < len(tokens):
+                            opts[flag] = tokens[i + 1]
+                            i += 1
+                    i += 1
+                prompt_file = opts.get("--prompt-file")
+                body = opts.get("--prompt") or ("(prompt file: %s)" % prompt_file if prompt_file else "")
+                text = "\n\n".join(filter(None, (opts.get("--title"), body)))
+                if text:
+                    found.append(("started", None, text, None))
+                at_cmd = False
+            else:
+                at_cmd, i = False, i + 1
+    return found
+
+
 def said(record):
     """What a transcript record says between a session, its user and other
     sessions, as (kind, other session or None, text, ID of the Claude tool
     call that says it or None): "user" for a message a person typed, "agent"
     for one the session's agent wrote, "received" for one from another
-    session, and "sent", "started" or "proposed" for what session_call finds
-    in a tool call that did not fail. Tool results, notifications, hook
-    feedback, system reminders, summaries of compacted conversations,
-    subagents' messages, and Codex's own records say nothing. A message
-    delivered in the middle of a Claude turn is recorded as an attachment."""
+    session (Claude, Codex, or Antigravity peer SYSTEM_MESSAGE), and "sent",
+    "started" or "proposed" for session-messaging or session-spawning tool
+    calls (including Antigravity `send_message` and `antigravity-session
+    start`). Tool results, notifications, hook feedback, system reminders,
+    summaries of compacted conversations, subagents' messages, and Codex's
+    own records say nothing."""
     kind = record.get("type")
     if record.get("isSidechain") or record.get("isCompactSummary"):
         return []
+    if kind == "USER_INPUT" and record.get("source") == "USER_EXPLICIT":
+        raw = record.get("content") or ""
+        match = ANTIGRAVITY_USER_REQUEST.search(raw)
+        return [("user", None, match.group(1) if match else raw, None)]
+    if kind == "SYSTEM_MESSAGE":
+        return [("received", m[1], m[2], None)
+                for m in ANTIGRAVITY_SYSTEM_MESSAGE.finditer(record.get("content") or "")]
+    if kind == "PLANNER_RESPONSE":
+        content = record.get("content")
+        messages = [("agent", None, content, None)] if isinstance(content, str) and content.strip() else []
+        for call in record.get("tool_calls") or ():
+            name, arguments = call.get("name"), call.get("args")
+            if name == "send_message":
+                target = agy_arg(arguments, "Recipient")
+                if target and "/" not in target:
+                    messages.append(("sent", target, agy_arg(arguments, "Message"), None))
+            elif name == "run_command":
+                messages.extend(agy_start_calls(agy_arg(arguments, "CommandLine")))
+        return messages
     if kind == "assistant":
         return [("agent", None, message_text(record), None)] + [
             found for block in blocks(record) if block.get("type") == "tool_use"
@@ -1369,14 +1598,15 @@ def written_text(record):
 
 def spoken(session):
     """What a session's transcripts say (see said), oldest first, as (time,
-    kind, other session or None, text), leaving out Claude tool calls whose
-    result is an error and messages to the subagents the session named.
-    Each transcript of a Claude session repeats the records of the
-    transcripts before it, with the same uuid, so each record counts once."""
+    kind, other session or None, text), leaving out failed tool calls and
+    messages to or from subagents the session spawned. Each transcript of a
+    Claude session repeats the records of the transcripts before it, with the
+    same uuid, so each record counts once."""
     seen, found, failed, subagents = set(), [], set(), set()
     for path in transcripts(session):
         data = read_transcript(path)
-        for record in split_tail(data, len(data))[1]:
+        records = split_tail(data, len(data))[1]
+        for index, record in enumerate(records):
             uuid = record.get("uuid")
             if uuid and uuid in seen:
                 continue
@@ -1385,10 +1615,21 @@ def spoken(session):
                        if result.get("is_error")}
             subagents |= {(block.get("input") or {}).get("name") for block in blocks(record)
                           if block.get("type") == "tool_use" and block.get("name") == "Agent"}
-            found += [(record.get("timestamp") or "", *message) for message in said(record)
-                      if message[2].strip()]
+            if record.get("type") == "GENERIC":
+                subagents.update(ANTIGRAVITY_SUBAGENT.findall(record.get("content") or ""))
+            nxt = records[index + 1] if index + 1 < len(records) else {}
+            call_failed = (
+                record.get("type") == "PLANNER_RESPONSE"
+                and len(record.get("tool_calls") or ()) == 1
+                and nxt.get("type") == "GENERIC"
+                and (nxt.get("status") == "ERROR"
+                     or bool(ANTIGRAVITY_NONZERO_EXIT.search(nxt.get("content") or "")))
+            )
+            stamp = record.get("timestamp") or record.get("created_at") or ""
+            found += [(stamp, *m) for m in said(record)
+                      if m[2].strip() and not (call_failed and m[0] in ("sent", "started"))]
     return sorted([(stamp, kind, other, text) for stamp, kind, other, text, call in found
-                   if call not in failed and not (kind == "sent" and other in subagents)],
+                   if call not in failed and not (kind in ("sent", "received") and other in subagents)],
                   key=lambda message: message[0])
 
 
@@ -1406,16 +1647,18 @@ def command_search(args, sessions):
             for path in transcripts(session):
                 by_path[path] = session
     roots = [root for root, harness in [(TRANSCRIPTS, "claude")] + [
-        (folder, "codex") for folder in CODEX_TRANSCRIPTS]
+        (folder, "codex") for folder in CODEX_TRANSCRIPTS] + [
+        (ANTIGRAVITY_BRAIN, "antigravity")]
         if os.path.isdir(root) and wanted(args.harness, harness)]
     if any(path.endswith(".zst") for path in by_path) and not shutil.which("zstd"):
         sys.exit("agent-sessions: search needs the zstd command to read the transcripts "
                  "that Codex compressed")
     found = {}
-    with subprocess.Popen(["rg", "--null", "--no-heading", "--with-filename",
+    with subprocess.Popen(["rg", "--hidden", "--null", "--no-heading", "--with-filename",
                            "--no-line-number", "--ignore-case", "--search-zip",
                            "--glob", "*.jsonl", "--glob", "*.jsonl.zst",
-                           "--glob", "!**/subagents/**", "--regexp", loosened(pattern.pattern), *roots],
+                           "--glob", "!**/subagents/**", "--glob", "!**/transcript_full.jsonl",
+                           "--regexp", loosened(pattern.pattern), *roots],
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE) as rg:
         for row in rg.stdout:
             path, _, line = row.partition(b"\0")
@@ -1433,8 +1676,9 @@ def command_search(args, sessions):
                 seen.add(key)
                 hits = found.setdefault(session.id, [session, 0, "", ""])
                 hits[1] += 1
-                if record.get("timestamp", "") >= hits[2]:
-                    hits[2] = record.get("timestamp", "")
+                stamp = record.get("timestamp") or record.get("created_at") or ""
+                if stamp >= hits[2]:
+                    hits[2] = stamp
                     hits[3] = " ".join(text[max(0, match.start() - 60):match.end() + 60].split())
         errors = rg.stderr.read().decode()
     if rg.returncode > 1:
@@ -1522,9 +1766,9 @@ def candidate(path, unlanded):
 
 
 def code_harness(code):
-    """The harness for which a worktree code is set aside: Codex for codes
-    that start with a digit, and Claude for the others."""
-    return "codex" if code[0].isdigit() else "claude"
+    """The harness for which a worktree code is set aside, or None when the
+    code is reserved and unused."""
+    return gate.code_harness(code)
 
 
 BASE_36 = string.digits + string.ascii_uppercase
@@ -1552,7 +1796,8 @@ def new_worktree(kind, prefix, harnesses, taken):
     return [{"worktree": gate.identifier(kind, code), "path": gate.worktree_path(kind, code),
              "exists": False, "branch": None, "landed": None}
             for code in (first + second for first in BASE_36 for second in BASE_36)
-            if code.startswith(prefix) and wanted(harnesses, code_harness(code))
+            if code.startswith(prefix) and code_harness(code) is not None
+            and wanted(harnesses, code_harness(code))
             and (kind, code) not in taken][:1]
 
 
@@ -1563,8 +1808,9 @@ def command_free(args, sessions):
     uncommitted changes. With --unlanded, also those whose commit is not on
     the main branch, which may hold work that has not landed, or work that
     landed in a squashed commit.
-    With --harness, only the codes set aside for that harness: those that
-    start with a digit for Codex, and the others for Claude.
+    Codes starting with 0 are reserved and never returned. With --harness,
+    only the codes set aside for that harness: 1-9 for Codex, A-V for Claude,
+    and W-Z for Antigravity.
     With --prefix, only the codes that start with it; when none of those is
     a worktree on the main branch, also the first worktree with such a code
     that can be created (see new_worktree)."""
@@ -1582,6 +1828,7 @@ def command_free(args, sessions):
         name = gate.canonical(kind, entry)
         path = gate.worktree_path(kind, name)
         if (re.fullmatch(gate.CODE, entry)
+                and code_harness(entry) is not None
                 and wanted(args.harness, code_harness(entry))
                 and name.startswith(args.prefix)
                 and (kind, name) not in busy and os.path.isdir(path)):
@@ -1676,8 +1923,9 @@ def main(argv=None):
                       "on main has such a code, also suggests one to create")
     free.add_argument("--unlanded", action="store_true",
                       help="also worktrees whose commit is not on main")
-    harness(free, "only codes set aside for this harness: those that start with a "
-            "digit for Codex, and the others for Claude", ("claude", "codex"))
+    harness(free, "only codes set aside for this harness: 1-9 for Codex, "
+            "A-V for Claude, and W-Z for Antigravity",
+            ("claude", "codex", "antigravity"))
     wake = command("wake", command_wake, "the sessions to wake up or tell to reorient")
     harness(wake, "only sessions in this harness")
     wake.add_argument("--idle", type=float, default=12, metavar="HOURS",

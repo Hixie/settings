@@ -12,6 +12,8 @@ expands words the way bash does:
 - `[[ =~ ]]` fills `BASH_REMATCH`;
 - `echo` does not interpret backslashes unless given `-e`.
 
+`~/.zshenv` also disables zsh's `log` login-watch builtin in that shell so `log` runs `/usr/bin/log`.
+
 A zsh script that a command runs keeps zsh's defaults.
 
 No option changes the following, so avoid these bash idioms:

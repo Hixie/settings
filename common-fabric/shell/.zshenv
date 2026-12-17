@@ -82,6 +82,7 @@ if [[ ! -o interactive && ! -o login && -n ${ZSH_EXECUTION_STRING-} ]] && {
   [[ -n ${ANTIGRAVITY_AGENT-} && -z ${_ANTIGRAVITY_ZSH_COMPAT-} ]]
 }; then
   [[ -n ${ANTIGRAVITY_AGENT-} ]] && export _ANTIGRAVITY_ZSH_COMPAT=1
+  disable log                # run /usr/bin/log instead of zsh's login-watch builtin
   setopt no_nomatch          # a glob that matches nothing stays as typed
   setopt no_bad_pattern      # so does a malformed glob, such as "(*"
   setopt no_equals           # "=word" is not a command path, so "echo ===" works

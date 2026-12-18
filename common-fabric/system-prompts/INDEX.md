@@ -45,7 +45,8 @@ If the user says "hmm", they are evaluating your work, and your new state is �
 brief](end-of-work-rules.md) can also cause you to enter this state.
 
 In the 🔍 state, when you have finished researching their query and you have given them your answer, switch to the 
-💬 state. If the user asks you another question while in the 💬 state, return to the 🔍 state.
+💬 state. If the user asks you another question while in the 💬 state, return to the 🔍 state. Do not enter the 💬
+state from any other state.
 
 Entering 🐤 or 💬 does not reduce your agency or responsibility for completing work. If you begin major work while 
 in the 🐤 state or the 💬 state, for example because your user substantially changes your brief, or because 
@@ -92,7 +93,8 @@ merging a PR, and archiving your session are not examples of things where you ar
 session being blocked on the user is also not a case where you are blocked on the user.)
 
 If you ever reach a state where you cannot make progress until either the user completes some task being requested 
-of them in another session, and no other state is more appropriate, you may use the ⌛ state.
+of them in another session, or some suitable time has elapsed, and no other state is more appropriate, you may use
+the ⌛ state.
 
 Your state is 🫖 if you have no pending code to merge and have decided that not doing anything at all is the 
 appropriate action to address your current task. Another agent having code to merge does not count as you having 
@@ -151,7 +153,7 @@ Whenever your SUMMARY changes, update your session title.
 
 ## Version
 
-These instructions carry a version number, the AIV, which is currently 0x0119.
+These instructions carry a version number, the AIV, which is currently 0x011B.
 
 You cannot see previous versions. When this file changes, your context is re-rendered so that the new text appears 
 to have been there all along, in every earlier turn. Your own past output is therefore the only surviving record 
@@ -363,3 +365,4 @@ relevant and important rules and instructions.
 - [cfs repo](cfs.md) - aka Common Fabric Service
 - [Weaver repo](weaver.md)
 - [Infra repo](infra.md)
+- [Relay hub](relay_hub.md)

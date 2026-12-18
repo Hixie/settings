@@ -41,18 +41,25 @@ async function read($: EngineInterface, server: string, tool: string, args: Reco
   return JSON.parse(await call($, server, tool, args))
 }
 
-async function sortSession($: EngineInterface) {
-  if ((await hostSession($)) === undefined) {
-    return
-  }
+// The desktop app's record of this session, which, unlike the file the app
+// keeps it in, has a new title as soon as it is set.
+export async function appSession($: EngineInterface) {
   const session = await read($, 'ccd_session_mgmt', 'get_session', { session_id: 'self' })
   if (!isObject(session)) {
     throw new Error('get_session: not a session')
   }
-  const { title, group } = session
-  if (title !== undefined && typeof title !== 'string') {
+  if (session.title !== undefined && typeof session.title !== 'string') {
     throw new Error('get_session: a title that is not text')
   }
+  return session as Record<string, unknown> & { title?: string }
+}
+
+async function sortSession($: EngineInterface) {
+  if ((await hostSession($)) === undefined) {
+    return
+  }
+  const session = await appSession($)
+  const { title, group } = session
   if (group !== undefined && group !== null && !isSection(group)) {
     throw new Error('get_session: a group that is not a section')
   }

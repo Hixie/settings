@@ -41,6 +41,12 @@ send name the worktree whose button was pressed, as in "squash D0", so that
 the session's agent acts on that worktree alone. Identifiers that are skipped,
 as described below, do not count.
 
+SQUASH and REBASE submit their message with `consent`, from within the
+press's handler, so the engine counts the turn it starts as the person's own,
+as it would a typed message. The desktop app does not: it counts only what
+its own prompt box sent as the person's, so such a turn cannot do what the app
+allows only the person's own turn to do, such as start a session.
+
 The mod finds out whether the merge would conflict with
 `git merge-tree --write-tree --quiet`, which merges the branch into the main
 branch without touching the worktree. It exits with status 1 and prints
@@ -75,8 +81,11 @@ still shows the other worktrees' buttons. A folder that exists but is not a
 git checkout, such as `~/dev/commonfabric/dogfood` (the identifier `dogfood`),
 which holds two clones, has no commits of its own, so it offers OPEN WORKTREE.
 
-The title comes from the desktop app's record of the session, in
-`~/Library/Application Support/Claude/claude-code-sessions/`. The buttons are
+The title comes from the desktop app's record of the session, which the mod
+asks for with `get_session`. The app writes that record to a file in
+`~/Library/Application Support/Claude/claude-code-sessions/` only about four
+seconds after the title is set, so the file is read only until the app's MCP
+servers connect, as when the session starts. The buttons are
 worked out again when the session starts, even with no window attached, when a
 desktop window attaches to it, when a turn ends, when the session title is set
 by a tool call, and after a button is pressed. A press does what the button

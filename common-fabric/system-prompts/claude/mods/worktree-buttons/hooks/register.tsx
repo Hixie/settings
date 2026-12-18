@@ -5,7 +5,7 @@ import { compactionRow, readCompactions, registerCompactions } from './compactio
 import { contextReading, contextSvg, contextText, refreshContext, registerContext, startTurn } from './context.js'
 import { message } from './message.js'
 import { failure, mustRun, run } from './run.js'
-import { hostSession, sort, sortAfter } from './sort-session.js'
+import { appSession, hostSession, sort, sortAfter } from './sort-session.js'
 import { parseTitle } from './title.js'
 
 // The session title has the shape "WORKTREES: STATE SUMMARY", where WORKTREES
@@ -36,6 +36,15 @@ async function sessionTitle($: EngineInterface, home: string) {
   const session = await hostSession($)
   if (account === undefined || organization === undefined || session === undefined) {
     return null
+  }
+  // The desktop app writes the title to its file some seconds after it is
+  // set, too late for the refresh that follows setting it, so the app is
+  // asked first. Until the app's MCP servers connect, as when the session
+  // starts, asking fails, and the file is read instead.
+  try {
+    return (await appSession($)).title ?? null
+  } catch {
+    // Fall back to the file.
   }
   // The desktop app writes this file shortly after the session starts; until
   // then, the title is not known.
@@ -363,7 +372,8 @@ function progress(action: WorktreeAction, isWorking: boolean) {
 }
 
 // Does what the button showed when it was drawn, and says why when that
-// fails. Until the press finishes, the band shows its progress in place of
+// fails. The press handler returns this promise: a message counts as the
+// person's own only when it is sent before the handler returns. Until the press finishes, the band shows its progress in place of
 // the button, and a second press, such as the second click of a double click
 // before the band redraws, does nothing.
 async function press($: EngineInterface, key: string, label: string, action: WorktreeAction) {
@@ -374,7 +384,9 @@ async function press($: EngineInterface, key: string, label: string, action: Wor
   try {
     await $.state.set(PENDING, [...pending])
     if (action.kind === 'say') {
-      const { drop } = await $.prompt.submit({ text: action.text, asUser: true })
+      // The press is the person's own act, so with consent the message starts
+      // a turn that the engine counts as theirs, as if they had typed it.
+      const { drop } = await $.prompt.submit({ text: action.text, asUser: true, consent: `Pressed ${label}` })
       if (drop !== undefined) {
         $.ui.toast(`${label}: ${drop}`)
       }
@@ -446,7 +458,7 @@ export const register: Register = (on, options) => {
     const control = (key: string, label: string, toast: string, action: WorktreeAction, dimColor: boolean) =>
       inFlight.includes(key)
         ? <Text key={key} dimColor>{`${label} (${progress(action, e.props.isWorking)})`}</Text>
-        : <Button key={key} label={label} dimColor={dimColor} onPress={() => void press($, key, toast, action)} />
+        : <Button key={key} label={label} dimColor={dimColor} onPress={() => press($, key, toast, action)} />
     const buttons = shown === null
       ? <Progress label="Checking worktrees" />
       : (

@@ -35,9 +35,12 @@ type Checkout = {
 
 type World = {
   title: string
-  // The session's metadata file when it is not just the title, or null
-  // before the desktop app has written it.
+  // The session's metadata file when it is not just the title, as when it
+  // still holds an older title, or null before the desktop app has written it.
   metadata?: string | null
+  // Whether the desktop app's MCP servers have not connected yet, so that the
+  // title is read from the metadata file.
+  isAppOffline?: true
   // The pull request table, or null when the file does not exist.
   prs: string | null
   checkouts: Record<string, Checkout>
@@ -244,9 +247,12 @@ function host(on: On, world: World) {
   })
   // The desktop app's record of the session, before its window has reported
   // the sidebar's sections, so the session is never sorted into one.
-  on('mcp.call', () => ({
-    value: { content: [{ type: 'text' as const, text: JSON.stringify({ title: world.title }) }], isError: false },
-  }))
+  on('mcp.call', () => {
+    if (world.isAppOffline) {
+      throw new Error('MCP server "ccd_session_mgmt" is not connected')
+    }
+    return { value: { content: [{ type: 'text' as const, text: JSON.stringify({ title: world.title }) }], isError: false } }
+  })
 }
 
 function world(title: string, checkouts: Record<string, Checkout>, prs: readonly string[] = []): World {
@@ -372,6 +378,21 @@ test('a message names no worktree when the others in the title are skipped', asy
   expect(await labels($, 'desktop')).toEqual({ buttons: ['D0: REVIEW (2 commits)', 'SQUASH'], texts: [] })
   await press($, 'D0 SQUASH')
   expect(w.said).toEqual(['squash'])
+})
+
+test('the title comes from the app, whose file follows a new title only later', async ($, on) => {
+  const w = world('D0: 🧱 Work', {
+    [`${CF}/labs/D0`]: { remotes: LABS_REMOTES, branch: 'fix', commits: ['aaa'] },
+  })
+  w.metadata = JSON.stringify({ title: '🧱 Work' })
+  host(on, w)
+  await start($)
+  expect(await labels($, 'desktop')).toEqual({ buttons: ['D0: REVIEW'], texts: [] })
+
+  // Until the app's MCP servers connect, the file is all there is.
+  w.isAppOffline = true
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  expect(await labels($, 'desktop')).toEqual({ buttons: [], texts: ['engine'] })
 })
 
 test('each topic the agent names has a button, after the worktrees, that opens it', async ($, on) => {
@@ -774,6 +795,7 @@ test('a session file the title is missing from, or that holds an escaped NUL, is
     [`${CF}/labs/D0`]: { remotes: LABS_REMOTES, branch: 'fix', commits: ['aaa'] },
   })
   w.metadata = '{"sessionId":"local_session"}'
+  w.isAppOffline = true
   host(on, w)
   await start($)
   expect(await labels($, 'desktop')).toEqual({ buttons: [], texts: ['engine'] })
@@ -1020,6 +1042,7 @@ test('a session file the desktop app has not written yet means no title so far',
     [`${CF}/labs/D0`]: { remotes: LABS_REMOTES, branch: 'fix', commits: ['aaa'] },
   })
   w.metadata = null
+  w.isAppOffline = true
   host(on, w)
   await start($)
   expect(await labels($, 'desktop')).toEqual({ buttons: [], texts: ['engine'] })

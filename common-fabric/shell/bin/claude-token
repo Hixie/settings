@@ -12,14 +12,19 @@
 set -eu
 
 account=$(plutil -extract lastKnownAccountUuid raw -o - \
-  "$HOME/Library/Application Support/Claude/config.json")
+  "$HOME/Library/Application Support/Claude/config.json" 2>/dev/null) || account=
 service=claude-code-oauth-token
 
 case ${1-} in
   '')
-    security find-generic-password -a "$account" -s "$service" -w 2>/dev/null || true
+    [[ -z $account ]] ||
+      security find-generic-password -a "$account" -s "$service" -w 2>/dev/null || true
     ;;
   login)
+    if [[ -z $account ]]; then
+      print -u2 "The Claude desktop app is not signed in to an account."
+      exit 1
+    fi
     print "The desktop app is signed in to account $account."
     print "Sign in to the same account in the browser."
     claude setup-token

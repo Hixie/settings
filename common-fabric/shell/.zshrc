@@ -16,12 +16,13 @@ l() {
 
 # Run the claude command line tool signed in to the account the Claude desktop
 # app is signed in to, when claude-token has a token saved for that account.
+# cli-settings.json leaves out the mods that the desktop app loads.
 claude() {
   local token=$("$HOME/bin/claude-token")
   if [[ -n $token ]]; then
-    CLAUDE_CODE_OAUTH_TOKEN=$token command claude "$@"
+    CLAUDE_CODE_OAUTH_TOKEN=$token command claude --settings ~/.claude/cli-settings.json "$@"
   else
-    command claude "$@"
+    command claude --settings ~/.claude/cli-settings.json "$@"
   fi
 }
 

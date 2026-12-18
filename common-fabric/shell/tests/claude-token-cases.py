@@ -4,8 +4,9 @@
 Run it with no arguments. It creates a temporary home directory holding
 .zshrc, bin/claude-token, a desktop app config.json naming an account, and
 stub security and claude commands that keep the keychain in files, then checks
-which token claude-token saves and prints and which token the claude function
-passes to claude. The exit status is 0 when every case passes and 1 otherwise.
+which token claude-token saves and prints and which token and settings file
+the claude function passes to claude. The exit status is 0 when every case
+passes and 1 otherwise.
 """
 
 import json
@@ -78,6 +79,7 @@ def main():
         write(os.path.join(home, "stubs/security"), STUB_SECURITY, 0o755)
         write(os.path.join(home, "stubs/claude"), STUB_CLAUDE, 0o755)
         function = ["zsh", "-f", "-c", "source ~/.zshrc; claude a 'b c'"]
+        settings = "--settings " + os.path.join(home, ".claude/cli-settings.json")
 
         def check(name, args, expected, stdin="", code=0, stderr=""):
             nonlocal failures
@@ -88,31 +90,32 @@ def main():
 
         check("no desktop config prints nothing", [tool], "")
         check("no desktop config runs claude without a token", function,
-              "claude unset a b c")
+              f"claude unset {settings} a b c")
         check("no desktop config refuses to log in", [tool, "login"], "",
               code=1, stderr="The Claude desktop app is not signed in to an account.")
 
         set_account(home, ACCOUNT)
         check("nothing saved prints nothing", [tool], "")
         check("nothing saved runs claude without a token", function,
-              "claude unset a b c")
+              f"claude unset {settings} a b c")
         login = run(home, [tool, "login"], "token-one\n")
         check("login runs setup-token and saves the token", [tool], "token-one")
         passed = login[0] == 0 and "claude unset setup-token" in login[1]
         failures += not passed
         print(f"{'PASS' if passed else 'FAIL'} login output: {login}")
-        check("function passes the token", function, "claude token-one a b c")
+        check("function passes the token", function,
+              f"claude token-one {settings} a b c")
 
         set_account(home, OTHER)
         check("another account has no token", [tool], "")
         check("another account runs claude without a token", function,
-              "claude unset a b c")
+              f"claude unset {settings} a b c")
         run(home, [tool, "login"], "token-two\n")
         check("each account keeps its own token", function,
-              "claude token-two a b c")
+              f"claude token-two {settings} a b c")
         set_account(home, ACCOUNT)
         check("switching back uses the first token", function,
-              "claude token-one a b c")
+              f"claude token-one {settings} a b c")
 
         check("unknown argument", [tool, "logout"], "", code=2,
               stderr="usage: claude-token [login]")
@@ -121,7 +124,7 @@ def main():
               json.dumps({"lastKnownAccountUuid": None}))
         check("signed-out desktop app prints nothing", [tool], "")
         check("signed-out desktop app runs claude without a token", function,
-              "claude unset a b c")
+              f"claude unset {settings} a b c")
     return 1 if failures else 0
 
 

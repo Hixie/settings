@@ -41,7 +41,9 @@ Claude's, and the option can be given more than once.
 `list` (the default) prints one line per session, ordered by harness, status and title: its status, harness, ID,
 title, and, where it has them, its permission mode and model. `--state`, `--mode`, `--grep` and `--harness` narrow
 the list. `--grep` takes a regular expression and matches it, ignoring case, against the session's title, its
-earlier titles, the desktop app's summary of its last turn, and a Codex thread's first message.
+earlier titles, the desktop app's summary of its last turn, and a Codex thread's first message. With `--json`,
+each session's `cliSessionId` is the ID of the Claude Code session that runs it now, or last ran it, which names its
+transcript; it is null when there is none, as for a Codex thread or Antigravity conversation.
 
 `show` prints everything the tool knows about each session that a name picks out, or, with `--all`, about each
 session that `list` prints when given the same options. It takes the same options as `list`, which narrow the

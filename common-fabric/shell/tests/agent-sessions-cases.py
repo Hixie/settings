@@ -360,6 +360,7 @@ def build():
         "gone-worktree": running(23, "VZ: 🧱 Gone worktree"),
         "restarted": desktop(24, "🧱 Restarted", cliSessionId=uuid(2024),
                              priorCliSessionIds=[uuid(3024), uuid(4024)]),
+        "record-lags": running(56, "🧱 Record lags", cliSessionId=uuid(2056)),
         "stacked-two": running(25, "VH: 📚 (EQ, V5) Waits on EQ"),
         "empty": desktop(27, "🧱 Empty transcript", records=[
             {"type": "custom-title", "timestamp": stamp(1), "customTitle": "x"}]),
@@ -687,6 +688,13 @@ class Listing(unittest.TestCase):
         vb = next(row for row in rows if row["id"] == IDS["vb"])
         self.assertEqual(vb["title"], "VB: 🟠 #10235 Highlight Jinja templates")
         self.assertEqual(vb["status"], "running")
+        self.assertEqual(vb["cliSessionId"], uuid(1001))
+        restarted = next(row for row in rows if row["id"] == IDS["restarted"])
+        self.assertEqual(restarted["cliSessionId"], uuid(2024))
+        lags = next(row for row in rows if row["id"] == IDS["record-lags"])
+        self.assertEqual(lags["cliSessionId"], uuid(1056))
+        codex = next(row for row in rows if row["id"] == "codex-open")
+        self.assertIsNone(codex["cliSessionId"])
 
     def test_archived_and_untitled_but_never_backups_or_subagents(self):
         def ids(*argv):

@@ -214,8 +214,9 @@ class Session:
         return gate.holds(self.as_gate_session(), kind, name, directory)
 
     def cli_ids(self):
-        """The IDs of the session's Claude Code sessions, newest first."""
-        ids = [self.record.get("cliSessionId"), self.process.get("sessionId"),
+        """The IDs of the session's Claude Code sessions, newest first: the
+        running process's, then the one the app records, then earlier ones."""
+        ids = [self.process.get("sessionId"), self.record.get("cliSessionId"),
                *reversed(self.record.get("priorCliSessionIds") or [])]
         return [i for i in dict.fromkeys(ids) if i]
 
@@ -556,6 +557,7 @@ def describe(session, full=False):
     facts = {
         "harness": session.harness,
         "id": session.id,
+        "cliSessionId": next(iter(session.cli_ids()), None),
         "status": session.status,
         "title": session.title,
         "state": title.state,

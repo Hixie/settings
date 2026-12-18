@@ -43,4 +43,4 @@ is running, as a pattern in a new loom. If you write an artifact or pattern, do 
 user won't read the artifact.
 
 Keep the research data until your session wraps up; the user may ask for updates, and you should build this incrementally rather 
-than starting over from scratch.
+than starting over from scratch. Clean up any research data before entering the 🫖 state.

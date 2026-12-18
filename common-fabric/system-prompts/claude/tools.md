@@ -1,5 +1,7 @@
 # Guidance regarding Claude-specific tooling
 
+Tools that are denied in your `settings.json` may be omitted from your system prompt entirely.
+
 ## Session titles
 
 Use `mcp__ccd_session_mgmt__set_session_title` with `"self"` as `"session_id"` to update this session's title.
@@ -35,10 +37,9 @@ the session's ID or the start of it, with or without `local_`. That prints the m
 (`default`, `acceptEdits`, `plan`, `auto` or `bypassPermissions`). Use it rather than inferring the mode from a 
 transcript or reading the app's session files. `~/bin/agent-sessions list --mode MODE` lists the sessions in one 
 mode, and [agent-sessions](agent-sessions.md) answers other questions about sessions. `set_session_permission_mode` 
-can then 
-change any session's mode. Lowering a mode to `auto`, such as from `bypassPermissions`, needs no approval card. 
-Lowering another session's mode below `auto` may ask the user first. Never try to raise a mode, as that will block 
-your progress while waiting for user confirmation.
+can then change any session's mode. Lowering a mode to `auto`, such as from `bypassPermissions`, needs no approval
+card. Lowering another session's mode below `auto` may ask the user first. Never try to raise a mode, as that will
+block your progress while waiting for user confirmation.
 
 Session IDs for `mcp__ccd_session_mgmt__send_message`, `get_session` and the other session tools start with 
 `local_`; a bare UUID fails with "not found".

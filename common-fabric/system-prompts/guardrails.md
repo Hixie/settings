@@ -75,3 +75,35 @@ free), and stop if fewer than 1,000 remain.
 The `gh` token in this environment (`GH_TOKEN`) is read-only, so do not suggest `gh` commands that need write
 access (e.g. to start workflows). Instead, provide URLs to the relevant GitHub web pages.
 
+## Waiting
+
+Never poll by running a tool repeatedly, checking the result each time: it costs tokens and is unnecessary.
+Instead, start a tool that watches some upstream events and returns when the relevant event has transpired,
+and sleep until that happens.
+
+To sleep until the dashboard announcement changes, use `event-stream-wait` from the `contraptions` repo, using
+the stream https://dashboard.saga-castor.ts.net/events and the path `message.text`.
+
+To sleep until something happens on GitHub, such as a deployment including a commit or a pull request merging,
+use `webhook-relay-wait` from the `contraptions` repo (`~/dev/contraptions/webhook-relay-wait`) with the relay
+at `github-webhooks.stage.commonfabric.dev:8081`. Give it a check command whenever the condition might already
+be true; its README has examples. The check receives each matching event's JSON payload on standard input and
+should decide from it rather than from GitHub's API, which can lag behind its webhooks; it should exit 75 when it
+could not tell because the network failed.
+
+To sleep until Flux on the stage cluster runs a commit of the infra repository, such as an image pin or a
+Kubernetes manifest change that has landed, run `make -C k8s wait-flux-stage COMMIT=<commit>` from an up-to-date
+checkout of infra's main, such as the `root` main worktree after fetching. Do not poll `kubectl` or Flux's objects.
+The command follows the cluster's watches and the webhook relay, and exits once every sync runs the commit or one
+fails, including when the publishing workflow failed to publish it; `k8s/manifests/flux/README.md` in the infra
+repository says what each outcome means.
+
+To sleep until someone logs in to Google Cloud, run `~/dev/contraptions/gcloud-auth-wait/gcloud-auth-wait.py`
+in the background. If you want to prompt the user to log in, switch to ✋, tell the user you need gcloud credentials,
+then run that script, then switch back to your previous state; the script returns (with status 0) once they have
+logged in. Run `gcloud-auth-wait.py --help` for more details.
+
+If you invent new ways to sleep, let the user know, prefixed by 💡💤, in case they want to generalize the solution
+to offer it to other agents in the future.
+
+Run such wait tools in the background (see [shell.md](shell.md)).

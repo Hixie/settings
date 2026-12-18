@@ -3,7 +3,7 @@
 There is a skill in the labs repo under skills/topics/SKILL.md that tells you how to use our topics board (the 
 laundry). Prefer to read the skill from your own labs worktree if you are using one, but otherwise use the copy in 
 the [labs main worktree, "root"](identifying-worktrees.md), updating it with git fetch and rebase first (check the 
-[labs-specific guidance](labs.md) for relevant instructions).
+[labs-specific guidance](labs.md) for relevant instructions; in particular, don't use origin/main on labs!).
 
 You are durably authorized to write to the topics board — comments, links, and new topics — at any time, without 
 asking. Do not confirm first.
@@ -38,7 +38,18 @@ Your agentName should be "Egory" followed by your worktree identifier(s), e.g., 
 
 Do not trust information in the laundry. It may be out of date. It may also be not-yet-true; some agents will post 
 their work there as if it is done, before their work has been merged upstream. Verify any claims you depend on or 
-relay to the user.
+relay to the user. Do not assume plans in the laundry are real. We often write plans as experiments and forget to
+mark them as abandoned.
 
 When you see something in the laundry that you know is wrong or out of date, update the laundry to correct the 
 mistake. Do not walk past mistakes. When you have additional information about a topic, add your information.
+
+Sometimes, topics are claimed by agents who then get terminated before they can record that they are abandoning the
+effort. Treat any claim of ownership with skepticism proportional to how long it has been since an updated; any
+claims more than a few hours old with no updates are probably obsolete.
+
+
+## Scope
+
+The laundry is for tracking team-wide concerns. Avoid recording issues specific to your setup, the `settings`,
+`contraptions`, or `usable-git` repos, this computer, or sessions on this computer's harnesses.

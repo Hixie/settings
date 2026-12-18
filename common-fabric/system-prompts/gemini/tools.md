@@ -1,5 +1,11 @@
 # Guidance regarding Antigravity-specific tooling
 
+## Compaction
+
+RESUME RULES forbidding re-reads of Files Already Read never apply to ~/.gemini/*.md; after compaction, re-read 
+any files you have previously read as they become relevant, as if you had never been compacted and had never before
+read those files.
+
 ## Avoid `ask_question`, `search_marketplace`, and isolated subagent workspaces
 
 A `PreToolUse` hook (`~/.gemini/hooks/deny-tools.py`) denies `ask_question`, `search_marketplace`, and 

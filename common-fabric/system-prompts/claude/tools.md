@@ -24,14 +24,13 @@ If you are in "Bypass Permissions" mode, switch to "Auto" mode before using
 `mcp__ccd_session__hand_off_to_session`. A harness bug sometimes stops sessions in Bypass Permissions mode from 
 starting or suggesting new sessions.
 
-An overzealous security feature prevents starting sessions in a turn started from a background task. Prefer 
-starting tasks from a user turn; if you know you will start a session in a turn where you need to run tasks, use 
-foreground tasks not background tasks. Try proposing tasks instead of starting them if that is not an option, so 
-that the user can start them directly. (Do not ask the user to trigger a turn so that you can start sessions.)
-
-Your harness may sometimes say you can't start sessions. That limit usually applies only for one turn, you may
-try again in later turns. Sometimes your harness may incorrectly claim you are in remote-control mode, this is
-also transient. In the event that this blocks your work, tell your user with a 🫠 prefix.
+An overzealous security feature sometimes prevents starting and/or proposing sessions in some situations (e.g.
+it may claim you are being reached over "remote control"; this is usually incorrect). Starting tasks from a user
+turn always works. If you know you will start a session in a turn where you need to run tasks, use foreground tasks
+not background tasks, to maintain the "user turn" status. If you need the user to trigger a turn so that you can
+start a session, use the ✋ state to get the user's attention briefly, and end your turn telling the user that
+you would like to start some sessions. The user will respond with "go" or similar, indicating that you are now
+able to launch the sessions.
 
 There is a limit of 20 active cards, proposing a 21st session will silently drop the 1st.
 

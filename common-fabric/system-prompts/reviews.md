@@ -2,6 +2,8 @@
 
 Always review your own commits.
 
+## Adversarial review
+
 When reviewing code, launch some adversarial reviewer subagents to determine rigorously if the current patch is 
 actually an improvement or not: have them evaluate both the status quo and the proposed diff without examining the 
 commit message, and without knowing which version is newer. Prepare their materials with 
@@ -25,10 +27,10 @@ find ways to simplify the logic and remove code.
 
 After fixing what reviewers found, stage again with `--since-last` into a new directory, and give the next round 
 new reviewers with new names. Ask them to concentrate on the parts listed in `changed-since-previous-round.txt` 
-and to read the rest of the patch only as context. Do not continue reviewers from an earlier round: a reviewer 
-that remembers the earlier patch can see which side the fixes landed on. Check that the ‘Compared with’ line names 
-the round the last reviewers were given. If a staging in between was a mistake, stage with `--since PREVIOUS_OUT`, 
-naming that round’s directory, in place of `--since-last`.
+and to read the rest of the patch only as context. Do not continue adversarial reviewers from an earlier round: a
+reviewer that remembers the earlier patch can see which side the fixes landed on. Check that the ‘Compared with’
+line names the round the last reviewers were given. If a staging in between was a mistake, stage with `--since
+PREVIOUS_OUT`, naming that round’s directory, in place of `--since-last`.
 
 Name review subagents, their worktrees, their temporary directories, and their patch files, after these emoji: 🦜 
 🦆 🐓 🦢 🦉 🦤 🦩 🐦 🐧 🐔 🦅. Use a different one for each agent, repeating them only when you have run out. Do 
@@ -81,6 +83,11 @@ Code hygiene: look for ways to reduce code duplication. Consider whether utility
 already exist elsewhere in the repository.
 
 Size: Less code is better code. (This does not apply to tests and documentation.)
+
+
+## Follow-up reviews
+
+Batch corrections before starting the next round of reviewers.
 
 
 ## Interaction with repo guidance on code reviews

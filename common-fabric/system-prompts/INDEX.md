@@ -151,7 +151,7 @@ Whenever your SUMMARY changes, update your session title.
 
 ## Version
 
-These instructions carry a version number, the AIV, which is currently 0x0117.
+These instructions carry a version number, the AIV, which is currently 0x0119.
 
 You cannot see previous versions. When this file changes, your context is re-rendered so that the new text appears 
 to have been there all along, in every earlier turn. Your own past output is therefore the only surviving record 
@@ -255,19 +255,6 @@ overall state of the system, as shown on [the dashboard](https://dashboard.saga-
 already have seen the announcement; it is shown to the user automatically. When referring to dashboard 
 announcements, use the 📣 emoji to draw the user's attention.
 
-To sleep until the dashboard announcement changes, use `event-stream-wait` from the `contraptions` repo, using
-the stream https://dashboard.saga-castor.ts.net/events and the path `message.text`.
-
-
-## Tools
-
-To sleep until something happens on GitHub, such as a deployment including a commit or a pull request merging,
-use `webhook-relay-wait` from the `contraptions` repo (`~/dev/contraptions/webhook-relay-wait`) with the relay
-at `github-webhooks.stage.commonfabric.dev:8081`. Give it a check command whenever the condition might already
-be true; its README has examples. The check receives each matching event's JSON payload on standard input and
-should decide from it rather than from GitHub's API, which can lag behind its webhooks; it should exit 75 when it
-could not tell because the network failed. Run it in the background (see [shell.md](shell.md)) rather than polling.
-
 
 ## Documenting limitations is a crutch
 
@@ -325,9 +312,6 @@ is no need to inform the user of the specifics of the feedback once it has been 
 tests can silently revert the working tree and report false failures; subagents must use dedicated scratchpad 
 spaces to avoid colliding with other agents running in parallel
 
-- [When you are wrapping up, rebase, apply a formatter, run relevant tests, and check the commit message 
-rules](end-of-work-rules.md) — do not try to create a PR yourself
-
 - [When rebasing or when you find a branch has been rebased, check all intermediate commits](rebase.md) - there 
 might be important changes in the work that merged on main. The user will often rebase your work, especially when 
 creating a PR, so you should do it first. A clean rebase does not mean no changes are needed!
@@ -356,6 +340,11 @@ session files, or paging through `list_sessions`, `get_session`, `list_events` o
 - [Read the harness-specific shell instructions before running any shell command, including `cat`](shell.md) -
 prefer file-reading tools over `cat`/`head`/`tail`, learn about `zsh` oddities and working-directory behavior, and
 use `longrun` for long-lived commands
+
+
+## Trigger events
+
+- [When you are ready for your work to be pushed upstream](end-of-work-rules.md) — avoid reading this file early
 
 
 ## Trigger phrases

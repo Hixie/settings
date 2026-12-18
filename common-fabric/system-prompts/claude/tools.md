@@ -20,6 +20,14 @@ follow [review-subagent-isolation.md](review-subagent-isolation.md).
 
 No `WorktreeCreate` hooks are intended to be configured in any repository in use in this environment.
 
+Claude Code gives every subagent that the `Agent` tool starts a copy of the user's messages, so such a subagent 
+cannot be a blind [adversarial reviewer](reviews.md). Run each of those reviewers as a separate `claude -p` process 
+instead, in the background, from its own directory. Start its brief with "You are a subagent", and ask it to write 
+its report to `report.md` there. The empty environment keeps it from attaching to this session:
+
+    /Users/ianh/dev/contraptions/longrun/longrun.py run 'cd OUT/NAME && env -i HOME="$HOME" PATH="$PATH" \
+      USER="$USER" CLAUDE_CODE_OAUTH_TOKEN="$(~/bin/claude-token)" claude -p --permission-mode auto "BRIEF"'
+
 ## Communicating with other sessions
 
 Before using "SendMessage" or "mcp__ccd_session_mgmt__send_message", check if your target session is in the same 

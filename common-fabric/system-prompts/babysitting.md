@@ -16,7 +16,7 @@ Use `prwatch`. Read [the harness-specific prwatch instructions](prwatch_details.
 monitoring script or monitor GitHub directly, that costs too many tokens.
 
 For a pull request in a repository of the `commonfabric` organization on GitHub, add `--github-webhook-relay 
-github-webhooks.stage.commonfabric.dev:8081` to every `prwatch` command that watches (that is, every command 
+github-webhooks.stage.commonfabric.dev:443` to every `prwatch` command that watches (that is, every command 
 except `--status`). prwatch then takes each change from the webhook GitHub sends about it, through a relay on our 
 network, rather than reading GitHub every minute: changes are reported within seconds, and a quiet pull request 
 costs no GitHub requests. Do not pass the option for a repository outside the `commonfabric` organization. 
@@ -25,9 +25,10 @@ its first read.
 
 If prwatch exits saying it cannot connect to the webhook relay, run the same command without the option, and tell 
 the user, prefixed with 🫠, the exact error. The relay is reached through the Tailscale subnet routers, so the 
-likely cause is a machine that is off the tailnet or has not accepted its routes. Losing the relay later needs no 
-action, and prwatch says so only with `--verbose`: it reads everything again, polls, and goes back to listening 
-once it can reach the relay.
+likely cause is a machine that is off the tailnet or has not accepted its routes. If the error names a 
+certificate, the likely cause is instead a Python whose OpenSSL does not trust Let's Encrypt. Losing the relay 
+later needs no action, and prwatch says so only with `--verbose`: it reads everything again, polls, and goes back 
+to listening once it can reach the relay.
 
 The prwatch tool prints only what calls for a response: failing checks as they land, a merge or a close, a branch 
 that stops merging cleanly, new comments (issue-level, inline, and review summaries, except a bot's review that 

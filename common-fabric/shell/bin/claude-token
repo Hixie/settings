@@ -1,0 +1,36 @@
+#!/bin/zsh
+# Keeps a sign-in token for the claude command line tool for each Claude
+# account, in the login keychain, and prints the one for the account the
+# Claude desktop app is signed in to. Each token lasts a year.
+#
+#   claude-token login   sign in to the account the desktop app is signed in
+#                        to, and save that account's token
+#   claude-token         print the saved token for that account, or nothing
+#
+# The claude function in .zshrc runs claude with the printed token.
+
+set -eu
+
+account=$(plutil -extract lastKnownAccountUuid raw -o - \
+  "$HOME/Library/Application Support/Claude/config.json")
+service=claude-code-oauth-token
+
+case ${1-} in
+  '')
+    security find-generic-password -a "$account" -s "$service" -w 2>/dev/null || true
+    ;;
+  login)
+    print "The desktop app is signed in to account $account."
+    print "Sign in to the same account in the browser."
+    claude setup-token
+    print
+    print "Paste the token printed above. It starts with sk-ant-oat."
+    security add-generic-password -U -a "$account" -s "$service" \
+      -l "Claude Code CLI token" -w
+    print "Saved. claude uses it while the desktop app is signed in to this account."
+    ;;
+  *)
+    print -u2 "usage: claude-token [login]"
+    exit 2
+    ;;
+esac

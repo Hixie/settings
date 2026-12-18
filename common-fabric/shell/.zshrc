@@ -14,6 +14,17 @@ l() {
   builtin source "$HOME/bin/l" "$@"
 }
 
+# Run the claude command line tool signed in to the account the Claude desktop
+# app is signed in to, when claude-token has a token saved for that account.
+claude() {
+  local token=$("$HOME/bin/claude-token")
+  if [[ -n $token ]]; then
+    CLAUDE_CODE_OAUTH_TOKEN=$token command claude "$@"
+  else
+    command claude "$@"
+  fi
+}
+
 autoload -Uz compinit
 compinit
 

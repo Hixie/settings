@@ -40,18 +40,22 @@ def app_record(mode, last_activity=1, session="s1"):
 
 
 def send(arguments, app_mode=None, transcript_modes=(), running=True,
-         host="local_1", app_records=(), has_socket=True, neighbour=None,
-         with_error=False):
+         host="local_1", app_records=(), has_socket=True, spare=False,
+         has_key=True, neighbour=None, with_error=False):
     """Runs send-claude-session with ARGUMENTS for a made-up session "s1" whose
     record names its socket if HAS_SOCKET and the Claude app's ID for it,
-    HOST, if any, whose app record has the permission mode APP_MODE, if any,
-    whose transcript records TRANSCRIPT_MODES in turn, and whose process is
-    RUNNING. APP_RECORDS adds further app records, each a folder under the
-    app's folder of records, a file name, and the file's text, or None for a
-    file that cannot be read. With NEIGHBOUR, another running process has a
-    record that comes first in the list of records and mentions "s1": one
-    that cannot be read if NEIGHBOUR is "unreadable", or that of a session
-    that "s1" was once part of if NEIGHBOUR is "former".
+    HOST, if any, and marks its process as a placeholder if SPARE, whose key
+    file exists if HAS_KEY, whose app record has the permission mode
+    APP_MODE, if any, whose transcript records TRANSCRIPT_MODES in turn, and
+    whose process is RUNNING. APP_RECORDS adds further app records, each a
+    folder under the app's folder of records, a file name, and the file's
+    text, or None for a file that cannot be read.
+    With NEIGHBOUR, another running process has a record that comes first in
+    the list of records and mentions "s1": one that cannot be read if
+    NEIGHBOUR is "unreadable", that of a session that "s1" was once part of
+    if NEIGHBOUR is "former", or that of a placeholder process for "s1",
+    with a socket of its own that no process listens on, if NEIGHBOUR is
+    "placeholder".
     Returns the exit status and the lines that arrived on the session's
     socket, each read as JSON, and, WITH_ERROR, what it printed to standard
     error."""
@@ -65,10 +69,13 @@ def send(arguments, app_mode=None, transcript_modes=(), running=True,
         if neighbour:
             record = os.path.join(sessions, "%d.json" % processes[0].pid)
             with open(record, "w") as f:
-                json.dump({"sessionId": "s1"} if neighbour == "unreadable" else
-                          {"sessionId": "s10", "hostSessionId": "local_1",
-                           "messagingSocketPath": os.path.join(home, "other"),
-                           "formerNames": [{"sessionId": "s1"}]}, f)
+                json.dump({"unreadable": {"sessionId": "s1"},
+                           "former": {"sessionId": "s10", "hostSessionId": "local_1",
+                                      "messagingSocketPath": os.path.join(home, "other"),
+                                      "formerNames": [{"sessionId": "s1"}]},
+                           "placeholder": {"sessionId": "s1", "hostSessionId": "local_1",
+                                           "messagingSocketPath": os.path.join(home, "other"),
+                                           "spare": True}}[neighbour], f)
             if neighbour == "unreadable":
                 os.chmod(record, 0)
         if not running:
@@ -81,10 +88,12 @@ def send(arguments, app_mode=None, transcript_modes=(), running=True,
         with open(os.path.join(sessions, "%d.json" % process.pid), "w") as f:
             json.dump({"sessionId": "s1",
                        **({"messagingSocketPath": path} if has_socket else {}),
-                       **({"hostSessionId": host} if host else {})}, f)
-        with open(os.path.join(sessions, "%d.%s.key" % (process.pid, "a" * 64)),
-                  "w") as f:
-            json.dump({"peerToken": "secret"}, f)
+                       **({"hostSessionId": host} if host else {}),
+                       **({"spare": True} if spare else {})}, f)
+        if has_key:
+            with open(os.path.join(sessions, "%d.%s.key" % (process.pid, "a" * 64)),
+                      "w") as f:
+                json.dump({"peerToken": "secret"}, f)
         transcript = os.path.join(home, ".claude", "projects", "p", "s1.jsonl")
         os.makedirs(os.path.dirname(transcript))
         with open(transcript, "w") as f:
@@ -189,6 +198,21 @@ def main():
                      "can receive messages\n"),
                     send(arguments, "bypassPermissions", has_socket=False,
                          with_error=True))
+    passed &= check("a session that has only a placeholder process",
+                    (1, [], "send-claude-session: no running Claude session s1 "
+                     "can receive messages; it has a placeholder process, which "
+                     "drops messages until the session is sent one through the "
+                     "Claude app, for example with "
+                     "mcp__ccd_session_mgmt__send_message\n"),
+                    send(arguments, "bypassPermissions", spare=True, with_error=True))
+    passed &= check("a session's real process wins over its placeholder",
+                    (0, message("bypass")),
+                    send(arguments, "bypassPermissions", neighbour="placeholder"))
+    passed &= check("a real process with no key file, beside a placeholder",
+                    (1, [], "send-claude-session: no running Claude session s1 "
+                     "can receive messages\n"),
+                    send(arguments, "bypassPermissions", has_key=False,
+                         neighbour="placeholder", with_error=True))
     passed &= check("an unreadable record of another session is skipped",
                     (0, message("bypass")),
                     send(arguments, "bypassPermissions", neighbour="unreadable"))

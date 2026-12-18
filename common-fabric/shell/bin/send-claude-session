@@ -13,6 +13,14 @@
 # its limit on running sessions and when memory is short, and such a
 # session cannot be sent a message this way.
 #
+# The Claude app also gives some sessions a placeholder process, whose record
+# is marked "spare", for example a session it has just imported. A
+# placeholder accepts messages on its socket and drops them. It stops being a
+# placeholder only when a message reaches the session through the app, for
+# example through the mcp__ccd_session_mgmt__send_message tool. A message is
+# therefore never sent to a placeholder, and a session whose only process is
+# a placeholder is reported as unable to receive messages, with the reason.
+#
 # The session sees a message from another session rather than one typed in
 # its prompt box. A session holds a message for its user's approval when the
 # message states a permission mode other than the session's own, and a
@@ -29,7 +37,7 @@ zmodload zsh/net/socket zsh/mapfile || exit
 
 program=${0:t}
 claude_home=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
-typeset from session message record pid= socket= host= mode=
+typeset from session message record pid= socket= host= spare= placeholder= mode=
 typeset -a records key_files transcripts
 
 if (( $# != 3 )); then
@@ -44,17 +52,21 @@ from=$1 session=$2 message=$3
 for record in $claude_home/sessions/<->.json(N); do
   kill -0 ${record:t:r} 2>/dev/null || continue
   [[ ${mapfile[$record]-} == *"\"$session\""* ]] || continue
-  { IFS= read -r socket; IFS= read -r host } < <(command jq -r --arg session "$session" '
-    select(.sessionId == $session)
-    | .messagingSocketPath // "", .hostSessionId // ""' $record)
+  { IFS= read -r socket; IFS= read -r host; IFS= read -r spare } < <(
+    command jq -r --arg session "$session" 'select(.sessionId == $session)
+      | .messagingSocketPath // "", .hostSessionId // "", .spare == true' $record)
+  [[ $spare == true ]] && placeholder=1 socket=
   if [[ -n $socket ]]; then
-    pid=${record:t:r}
+    pid=${record:t:r} placeholder=
     break
   fi
 done
 key_files=($claude_home/sessions/$pid.[0-9a-f](#c64).key(N))
 if [[ -z $socket ]] || (( ${#key_files} != 1 )); then
-  print -u2 -- "$program: no running Claude session $session can receive messages"
+  print -u2 -- "$program: no running Claude session $session can receive" \
+    "messages${placeholder:+; it has a placeholder process, which drops\
+ messages until the session is sent one through the Claude app, for\
+ example with mcp__ccd_session_mgmt__send_message}"
   exit 1
 fi
 

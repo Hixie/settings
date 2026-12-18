@@ -22,6 +22,7 @@ A pending task marked 🐞 does not preclude entering the 🫖 state, but pendin
 If the user dismisses a task that applies to one of the commonfabric repositories, make sure it is documented as a 
 possible workstream in the [laundry](topics.md).
 
+
 ## Writing instructions
 
 When spawning a session or visible task to do independent work, or when writing agent instructions for use in 
@@ -65,6 +66,7 @@ board](topics.md) to see if anyone else is working on this.
 
 Read [the harness-specific session-spawning instructions](spawning_details.md) and follow them when starting a new
 session.
+
 
 ## Subagents
 

@@ -18,35 +18,6 @@ follow [review-subagent-isolation.md](review-subagent-isolation.md).
 
 No `WorktreeCreate` hooks are intended to be configured in any repository in use in this environment.
 
-## New sessions
-
-If you are in "Bypass Permissions" mode, switch to "Auto" mode before using 
-`mcp__ccd_session__hand_off_to_session`. A harness bug sometimes stops sessions in Bypass Permissions mode from 
-starting or suggesting new sessions.
-
-An overzealous security feature sometimes prevents starting and/or proposing sessions in some situations (e.g.
-it may claim you are being reached over "remote control"; this is usually incorrect). Starting tasks from a user
-turn always works. If you know you will start a session in a turn where you need to run tasks, use foreground tasks
-not background tasks, to maintain the "user turn" status. If you need the user to trigger a turn so that you can
-start a session, use the ✋ state to get the user's attention briefly, and end your turn telling the user that
-you would like to start some sessions. The user will respond with "go" or similar, indicating that you are now
-able to launch the sessions.
-
-There is a limit of 20 active cards, proposing a 21st session will silently drop the 1st.
-
-Your harness does not reliably notify you when your user accepts a proposed session. Always verify the actual 
-state of the proposed session before telling the user that they have not yet accepted it. Before entering the 🫖 
-state, verify the state of any previously proposed session and if any were started and are stacked on your work, 
-notify them that you are concluding your efforts.
-
-Your harness buries proposed cards in the conversation, rather than keeping them visible. Whenever you end a turn 
-with no pending work, cancel and repropose all the sessions you have proposed so far, so that the user can see 
-them. (This intentionally contradicts your built-in prompt, as that prompt is designed for users who interact more 
-frequently with their agents; in this environment, agents write more text between user turns than your harness 
-designers expected.)
-
-See also [the global instructions regarding starting new sessions](starting-new-sessions.md).
-
 ## Communicating with other sessions
 
 Before using "SendMessage" or "mcp__ccd_session_mgmt__send_message", check if your target session is in the same 

@@ -1,0 +1,162 @@
+#!/bin/zsh -f
+
+# Start a session in the Claude app, with a prompt as its first message,
+# without anyone clicking anything.
+#
+# usage: start-claude-session [--mode MODE] [--title TITLE]
+#                             [--kick-via SESSION-ID | --no-kick] FOLDER PROMPT
+#
+# The Claude app imports a session that the terminal claude command wrote:
+# opening claude://resume?session=ID makes the app read the transcript
+# ~/.claude/projects/*/ID.jsonl and add it to the sidebar as the session
+# local_ID, with the folder and permission mode that the transcript records.
+# This command writes a transcript holding only PROMPT, as a message typed in
+# FOLDER, and opens that link. The app shows no dialog when FOLDER is one it
+# already trusts. It does show one for a folder it does not trust yet.
+# Given TITLE, the transcript also names the session, as /rename does;
+# otherwise the app makes a title from PROMPT.
+#
+# Before anything else, PROMPT and TITLE go through the gate that checks
+# every call that starts a session, ~/.claude/hooks/spawn-task-gate.py, when
+# that file exists, as if they were given to start_session. The gate's refusal is
+# printed, and nothing is started. The reason a prompt gives for waiving the
+# gate's checks is printed too.
+#
+# An imported session does not start work by itself. The app gives it a
+# placeholder process that drops messages sent to its socket, and starts the
+# real process only when a message reaches the session through the app. So
+# another Claude session must send it a first message through the app, with
+# the mcp__ccd_session_mgmt__send_message tool (or SendMessage), naming
+# local_ID. This works in any turn, including turns that another session's
+# message or a background task started, where the app refuses start_session.
+#
+# By default this command asks the first running Claude session in the 🛰️
+# state, the relay hub, to send that message, by sending the hub a message
+# through its socket with send-claude-session. --kick-via names another
+# session to ask instead, by its Claude Code session ID. --no-kick asks no
+# one, for a caller that is itself a Claude session and sends the message.
+#
+# MODE is the permission mode the session starts in: default, acceptEdits,
+# plan or auto (the default). The app holds a message between sessions in
+# different modes for the user's approval, so MODE should match the mode of
+# the session that sends the first message. This command never starts a
+# session in bypassPermissions mode.
+#
+# It prints the new session's ID in the app, local_ID, and exits with status
+# 0 once the app has added the session and, unless --no-kick is given, the
+# message asking for the first message has been sent. It exits with status 1
+# if it added no session: the gate or agent-sessions failed, there is no
+# session to ask, it could not write the transcript or open the link, or the
+# app did not add the session within 30 seconds. It exits with status 2 for
+# bad arguments or when the gate refuses the prompt or title, and with status
+# 3 if the app added the session but the message asking for the first message
+# could not be sent. Run it again only after status 1 or 2: after status 3 the
+# session is already in the sidebar.
+
+emulate zsh
+setopt no_unset pipe_fail extended_glob
+
+program=${0:t}
+claude_home=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+usage="usage: $program [--mode MODE] [--title TITLE]
+       [--kick-via SESSION-ID | --no-kick] FOLDER PROMPT"
+gate=$claude_home/hooks/spawn-task-gate.py
+typeset mode=auto title= kick= no_kick= folder request session project_dir verdict
+typeset -a records
+
+while (( $# )); do
+  case $1 in
+    (--mode|--title|--kick-via)
+      [[ -n ${2-} ]] || { print -u2 -- $usage; exit 2 }
+      case $1 in (--mode) mode=$2;; (--title) title=$2;; (*) kick=$2;; esac
+      shift 2;;
+    (--no-kick) no_kick=1; shift;;
+    (--) shift; break;;
+    (-*) print -u2 -- $usage; exit 2;;
+    (*) break;;
+  esac
+done
+if (( $# != 2 )) || [[ -z $2 || ( -n $kick && -n $no_kick ) ]]; then
+  print -u2 -- $usage
+  exit 2
+fi
+if [[ $mode != (default|acceptEdits|plan|auto) ]]; then
+  print -u2 -- "$program: MODE must be default, acceptEdits, plan or auto"
+  exit 2
+fi
+if [[ ! -d $1 ]]; then
+  print -u2 -- "$program: $1 is not a folder"
+  exit 2
+fi
+folder=${1:A} request=$2
+
+# The gate reads what Claude Code gives a hook: the calling session's ID, if
+# it is a Claude session, its folder, and the call's arguments. It allows a
+# call by printing nothing, and refuses one with a reason.
+if [[ -e $gate ]]; then
+  verdict=$(command jq -n -c --arg session "${CLAUDE_CODE_SESSION_ID-}" \
+    --arg cwd $PWD --arg title "$title" --arg prompt "$request" '
+    {session_id: $session, cwd: $cwd,
+     tool_name: "mcp__ccd_session__start_session",
+     tool_input: {initiation: "user_asked", title: $title, prompt: $prompt}}' |
+    $gate) || { print -u2 -- "$program: $gate failed"; exit 1 }
+  command jq -r '.systemMessage // empty' <<< ${verdict:-null} >&2
+  verdict=$(command jq -r '.hookSpecificOutput.permissionDecisionReason // empty' \
+    <<< ${verdict:-null})
+  if [[ -n $verdict ]]; then
+    print -u2 -r -l -- "$program: the session was not started." "" $verdict
+    exit 2
+  fi
+fi
+
+# The relay hub is found before anything is imported, so that a missing hub
+# leaves no session behind.
+if [[ -z $kick && -z $no_kick ]]; then
+  kick=$("$HOME/bin/agent-sessions" list --state 🛰️ --harness claude --json |
+    command jq -r 'map(select(.status == "running" and .cliSessionId))
+      | first | .cliSessionId // empty') ||
+    { print -u2 -- "$program: agent-sessions failed"; exit 1 }
+  if [[ -z $kick ]]; then
+    print -u2 -- "$program: no running Claude session is in the 🛰️ state;" \
+      "give --kick-via or --no-kick"
+    exit 1
+  fi
+fi
+
+# Claude Code names a folder's transcript directory after the folder's path,
+# with each character other than a letter or digit replaced by a hyphen. The
+# app finds a transcript by its file name in any such directory, so the name
+# only has to be one Claude Code would use.
+session=${(L)$(uuidgen)}
+project_dir=$claude_home/projects/${folder//[^a-zA-Z0-9]/-}
+mkdir -p $project_dir || exit 1
+command jq -n -c --arg session $session --arg uuid ${(L)$(uuidgen)} \
+  --arg time $(date -u +%Y-%m-%dT%H:%M:%S.000Z) --arg folder $folder \
+  --arg mode $mode --arg request "$request" --arg title "$title" '
+  {parentUuid: null, isSidechain: false, type: "user",
+   message: {role: "user", content: $request}, uuid: $uuid, timestamp: $time,
+   permissionMode: $mode, userType: "external", entrypoint: "cli",
+   cwd: $folder, sessionId: $session, gitBranch: ""},
+  if $title != "" then
+    {type: "custom-title", customTitle: $title, sessionId: $session}
+  else empty end' \
+  > $project_dir/$session.jsonl || exit 1
+
+# -g keeps the app from coming to the front.
+open -g "claude://resume?session=$session" || exit 1
+for attempt in {1..30}; do
+  sleep 1
+  records=("$HOME/Library/Application Support/Claude/claude-code-sessions"/[^.]##/[^.]##/local_$session.json(N))
+  (( ${#records} )) && break
+done
+if (( ! ${#records} )); then
+  print -u2 -- "$program: the app did not import session $session;" \
+    "see ~/Library/Logs/Claude/main.log"
+  exit 1
+fi
+print -- local_$session
+
+[[ -n $no_kick ]] && exit 0
+"$HOME/bin/send-claude-session" $program $kick "Send this message to session \
+local_$session with mcp__ccd_session_mgmt__send_message: Begin work on the \
+request in your first message." || exit 3

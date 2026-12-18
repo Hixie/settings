@@ -25,12 +25,11 @@ When reviewing your own work, also use a subagent to consider if the problem cou
 lines of code. It is not unusual for our efforts to generate more code than necessary, and a subsequent pass can
 find ways to simplify the logic and remove code.
 
-After fixing what reviewers found, stage again with `--since-last` into a new directory, and give the next round 
-new reviewers with new names. Ask them to concentrate on the parts listed in `changed-since-previous-round.txt` 
-and to read the rest of the patch only as context. Do not continue adversarial reviewers from an earlier round: a
-reviewer that remembers the earlier patch can see which side the fixes landed on. Check that the ‘Compared with’
-line names the round the last reviewers were given. If a staging in between was a mistake, stage with `--since
-PREVIOUS_OUT`, naming that round’s directory, in place of `--since-last`.
+After fixing what reviewers found, stage again with `--since-last` into a new directory. That packet compares the 
+version the last round reviewed with the current one, so it covers only the fixes; stage without `--since-last` 
+when the whole change needs reviewing again. Give the next round new reviewers with new names: a reviewer that 
+remembers the earlier version can tell which side the fixes landed on. Check that the ‘Compared with’ line names 
+the round the last reviewers were given; if not, use `--since PREVIOUS_OUT`, naming that round’s directory.
 
 Name review subagents, their worktrees, their temporary directories, and their patch files, after these emoji: 🦜 
 🦆 🐓 🦢 🦉 🦤 🦩 🐦 🐧 🐔 🦅. Use a different one for each agent, repeating them only when you have run out. Do 

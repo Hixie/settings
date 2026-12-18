@@ -164,9 +164,8 @@ WAIVER_WITHOUT_REASON = re.compile(_WAIVER_LEAD + r"\b", re.MULTILINE)
 # without and which is therefore removed before a first line is matched.
 TRAILING_PUNCTUATION = re.compile(r"[.,;:!]+\s*$")
 
-# The opening of a session prompt: its first non-blank line, cut short after
-# the first sentence when the line goes on past it.
-OPENING = re.compile(r"\s*(.*?(?:[.!](?=\s)|$))", re.MULTILINE)
+# The end of a sentence that another sentence follows.
+SENTENCE_END = re.compile(r"[.!](?=\s)")
 
 FIRST_LINE_FORMS = """The session prompt must open with a line or sentence that names the worktree
 the new session is to work in, and nothing else, in one of these forms:
@@ -179,7 +178,8 @@ the new session is to work in, and nothing else, in one of these forms:
                  "Use gvisor-T1", "Use labs-G7", "Use settings"
   Use REPO       a repository's main worktree, for a session that only reads
                  it, e.g. "Use specs"
-  Use PATH       any other directory, as an absolute or ~-prefixed path
+  Use PATH       any other directory, as an absolute or ~-prefixed path,
+                 which may contain spaces
 
 Choose the worktree by following the session-spawning instructions, then issue
 the start_session call again with that opening in place. Work that does not
@@ -188,10 +188,20 @@ change a proposal that cannot be started, dismiss it and propose it again."""
 
 
 def opening(prompt):
-    """The part of a session prompt that names a worktree, as in
-    "Use labs G7." from "Use labs G7. Fix the gate." or from
-    "Use labs G7.\\nFix the gate."."""
-    return OPENING.match(prompt).group(1).strip()
+    """(text, (kind, name, directory)) for the part of a session prompt
+    that names a worktree, as in "Use labs G7." from "Use labs G7. Fix the
+    gate." or from "Use labs G7.\\nFix the gate.".
+
+    That part is the first non-blank line, cut short after one of its
+    sentences. Since a path can contain what reads as the end of a
+    sentence, as in "Use /Users/me/Mr. Smith", the longest cut that names
+    an existing directory is taken, and otherwise the first sentence."""
+    line = prompt.strip().partition("\n")[0]
+    cuts = [line] + [line[:end.end()] for end in
+                     reversed(list(SENTENCE_END.finditer(line)))]
+    readings = [(cut.strip(), resolve(cut.strip())) for cut in cuts]
+    return next((reading for reading in readings if reading[1][0]
+                 and os.path.isdir(reading[1][2])), readings[-1])
 
 REFERENCE = ("The session-spawning instructions are in %s. Read that file in "
              "full before trying again." % INSTRUCTIONS)
@@ -276,16 +286,21 @@ def label(kind, name):
 
 
 def resolve_one(first_line):
-    """Map one spelling of a first line to (kind, name, directory)."""
-    match = re.match(r"(?i:Use)\s+(\S+)(?:\s+(%s))?\s*$" % CODE, first_line)
+    """Map one spelling of a first line to (kind, name, directory).
+
+    No repository name or identifier starts with "/" or "~", so a line
+    whose first word after "Use" does is a path, and the path runs to the
+    end of the line, spaces included."""
+    match = re.match(r"(?i:Use)\s+(?:(~?/\S.*?)|(\S+)(?:\s+(%s))?)\s*$"
+                     % CODE, first_line)
     if match:
-        spelled, code = match.groups()
+        path, spelled, code = match.groups()
+        if path:
+            return from_path(path)
         found = ((repository(spelled), code) if code
                  else title_worktree(spelled) or (None, None))
         if found[0]:
             return named(*found)
-        if not code and re.match(r"~?/\S", spelled):
-            return from_path(spelled)
     return None, None, None
 
 
@@ -718,8 +733,7 @@ def check(payload, live=live_sessions, record=app_record, cards=pending_cards):
              "waived: REASON\", and the reason is shown to the user when the "
              "session is spawned.")
 
-    start = opening(prompt)
-    kind, name, directory = resolve(start)
+    start, (kind, name, directory) = opening(prompt)
     if kind is None:
         if not start:
             deny("The session prompt does not open by naming a worktree: the "
@@ -729,7 +743,9 @@ def check(payload, live=live_sessions, record=app_record, cards=pending_cards):
 
     if kind == "path":
         if not os.path.isdir(directory):
-            deny("There is no directory %s." % directory)
+            deny("There is no directory %s. A path runs to the end of the "
+                 "line or of a sentence in it, so that line or sentence names "
+                 "the directory and nothing else." % directory)
         check_title(payload, title, live, cards)
         allow()
 

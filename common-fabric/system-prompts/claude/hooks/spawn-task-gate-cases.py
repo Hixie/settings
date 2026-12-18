@@ -74,7 +74,7 @@ def fitting_title(prompt):
     """A title that opens with the identifier of the worktree a prompt
     names, as the gate reads the prompt, or one with no identifier when it
     names none."""
-    kind, name, _ = gate.resolve(gate.opening(prompt))
+    _, (kind, name, _) = gate.opening(prompt)
     if kind in (None, "path"):
         return "⚙️ Do the thing"
     return "%s: ⚙️ Do the thing" % gate.identifier(kind, name)
@@ -520,6 +520,11 @@ def main_worktree_cases():
                            "specs", "fab", "fab-ui", "Upper", "fbrc.social"):
             os.makedirs(os.path.join(commonfabric, repository, "root", "docs"))
         specs = os.path.join(commonfabric, "specs", "root")
+        os.makedirs(os.path.join(specs, "docs", "two words"))
+        spaced = os.path.join(home, "Library", "Application Support", "scratch")
+        dotted = os.path.join(home, "Mr. Smith! Hi. there")
+        os.makedirs(spaced)
+        os.makedirs(dotted)
         subprocess.run(["git", "init", "-q", specs], check=True)
         with open(os.path.join(specs, "scratch.txt"), "w", encoding="utf-8"):
             pass
@@ -595,7 +600,25 @@ def main_worktree_cases():
             ("missing", [], "Use cliffy", "There is no directory",
              "cliffy: ⚙️ Do it"),
             ("path, then a code", [], "Use %s G7" % specs,
-             "does not open by naming a worktree"),
+             "There is no directory %s G7" % os.path.realpath(specs)),
+            ("path with spaces", [], "Use %s" % spaced, ""),
+            ("path with spaces, then a sentence", [],
+             "Use %s. Do it." % spaced, ""),
+            ("path with spaces, missing", [], "Use %s/no such folder" % spaced,
+             "There is no directory"),
+            ("path with spaces, then text", [], "Use %s and do it" % spaced,
+             "There is no directory"),
+            ("path with sentence ends", [], "Use %s" % dotted, ""),
+            ("path with sentence ends, then a sentence", [],
+             "Use %s. Do it. Then stop." % dotted, ""),
+            ("path, then a sentence after \"!\"", [], "Use %s! Hi" % spaced,
+             ""),
+            ("path with sentence ends, cut short, missing", [],
+             "Use %s/Mr. Smith" % spaced,
+             "There is no directory %s/Mr." % os.path.realpath(spaced)),
+            ("path with spaces inside a worktree, not in title", [],
+             "Use %s/docs/two words" % specs, "main worktree of specs",
+             "⚙️ Do it"),
             ("repository and code that read as a repository, held",
              [worker("fab: 💬 Read", os.path.join(commonfabric, "fab", "UI"))],
              "Use fab UI", "is to work in fab UI"),

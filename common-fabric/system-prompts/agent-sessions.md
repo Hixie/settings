@@ -197,9 +197,10 @@ session whose process says it is busy, a Codex thread whose turn has not ended a
 running Codex process, or an Antigravity conversation whose database status is running or not idle.
 
 - `--idle HOURS` changes how long a session must have been idle to be told to reorient.
-- When neither `--state` nor `--skip-state` is given, paused sessions (⏸️) are left out. `--state STATE` keeps
-  only the sessions in the states it names. `--skip-state STATE` leaves out the sessions in the states it names,
-  and with no states leaves out none. Each takes several states after it, or can be given more than once.
+- When neither `--state` nor `--skip-state` is given, paused sessions (⏸️) and the relay hub (🛰️) are left
+  out. `--state STATE` keeps only the sessions in the states it names. `--skip-state STATE` leaves out the
+  sessions in the states it names, and with no states leaves out none. Each takes several states after it, or
+  can be given more than once.
 - `--harness` keeps only the sessions in that harness.
 - `--sender-mode MODE` names the permission mode of the session that will send the messages. Each session in a
   higher mode is marked "lower it to MODE first", and its `lowerTo` in JSON is MODE rather than null. The modes,
@@ -226,7 +227,9 @@ the same as a Mermaid flowchart.
 
 A session's title takes the form `WORKTREES: STATE SUMMARY`. WORKTREES is a comma-separated list of the worktrees
 the session holds. STATE is an emoji. A session whose work is stacked on work in other worktrees has the state
-`📚 (WORKTREES)`, listing those worktrees.
+`📚 (WORKTREES)`, listing those worktrees. States are read and compared without U+FE0F VARIATION SELECTOR-16, so
+`⏸` and `⏸️` are the same state, both in titles and in the states `--state` and `--skip-state` name, and JSON
+gives each state without it.
 
 Each session has one status:
 

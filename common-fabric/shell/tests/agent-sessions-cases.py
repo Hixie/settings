@@ -534,6 +534,8 @@ def build():
             ("1a2b3c4d-codex", "🐤 Unrelated thread", 0, "vscode", "turn_aborted", 13),
             ("codex-untitled", "", 0, "vscode", "task_complete", 16),
             ("codex-paused", "⏸️ Paused Codex work", 0, "vscode", "task_complete", 17),
+            # Without U+FE0F, unlike the ⏸️ titles, so both forms are skipped.
+            ("codex-remote", "\U0001f6f0 Relay hub", 0, "vscode", "task_complete", 18),
             # A quit aborts every thread's turn in the same second.
             ("codex-quit-a", "🧱 Working when Codex quit", 0, "vscode", "turn_aborted", 20),
             ("codex-quit-b", "🧱 Also working when Codex quit", 0, "vscode", "turn_aborted", 20),
@@ -623,7 +625,7 @@ class Titles(unittest.TestCase):
 
     def test_no_worktrees(self):
         title = agent_sessions.parse_title("⏸️ Owner attestation (draft)")
-        self.assertEqual((title.worktrees, title.state, title.bases), (set(), "⏸️", []))
+        self.assertEqual((title.worktrees, title.state, title.bases), (set(), "\u23f8", []))
 
     def test_parentheses_only_list_bases_when_stacked(self):
         title = agent_sessions.parse_title("VA: 🧱 (VB) not stacked")
@@ -735,8 +737,8 @@ class Listing(unittest.TestCase):
         everything = ids()
         codex = ids("codex")
         desktop, terminal = ids("claude-desktop"), ids("claude-cli")
-        self.assertEqual(codex, {"codex-open", "1a2b3c4d-codex", "codex-paused", "codex-quit-a",
-                                 "codex-quit-b"})
+        self.assertEqual(codex, {"codex-open", "1a2b3c4d-codex", "codex-paused", "codex-remote",
+                                 "codex-quit-a", "codex-quit-b"})
         self.assertEqual(terminal, {IDS["terminal-1"], IDS["terminal-2"]})
         self.assertIn(IDS["vb"], desktop)
         self.assertEqual(ids("claude"), desktop | terminal)
@@ -1703,15 +1705,20 @@ class Wake(unittest.TestCase):
 
     def test_states(self):
         paused = {("reorient", IDS["dormant"], ""), ("reorient", "codex-paused", "")}
-        self.assertEqual(self.rows("--skip-state"), self.DEFAULT | paused)
-        self.assertEqual(self.rows("--state", "⏸️", "--skip-state"), paused)
+        remote = {("reorient", "codex-remote", "")}
+        skipped = paused | remote
+        self.assertEqual(self.rows("--skip-state"), self.DEFAULT | skipped)
+        self.assertEqual(self.rows("--skip-state", "⏸️"), self.DEFAULT | remote)
+        self.assertEqual(self.rows("--state", "⏸️", "🛰️", "--skip-state"), skipped)
         self.assertEqual(self.rows("--state", "⏸️"), paused)
+        self.assertEqual(self.rows("--state", "\u23f8"), paused)
+        self.assertEqual(self.rows("--state", "🛰️"), remote)
         self.assertEqual(self.rows("--state", "⏸️", "✅"),
                          paused | {("reorient", IDS["unguarded"], "")})
         self.assertEqual(self.rows("--skip-state", "🧱"),
-                         {row for row in self.DEFAULT | paused
+                         {row for row in self.DEFAULT | skipped
                           if row[1] in ("1a2b3c4d-codex", IDS["unguarded"],
-                                        IDS["watching-killed"])} | paused)
+                                        IDS["watching-killed"])} | skipped)
         self.assertEqual(self.rows("--skip-state", "🧱", "--skip-state", "⏸️"),
                          self.rows("--skip-state", "🧱", "⏸️"))
         self.assertEqual(self.rows("--state", "🐤", "--state", "✅"),

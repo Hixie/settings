@@ -62,8 +62,8 @@ FIELDS = ("sessionId", "cliSessionId", "priorCliSessionIds", "title",
 STACKED = "📚"
 
 # The states of the sessions that wake leaves out unless told otherwise:
-# paused ones.
-STATES_SKIPPED = ("⏸️",)
+# paused ones (⏸️) and the relay hub (🛰️).
+STATES_SKIPPED = ("⏸️", "🛰️")
 
 # The states of a session whose work has merged (🪻) or that has nothing
 # left to merge (🫖).
@@ -105,6 +105,12 @@ def unrecognised(listed):
             and not re.fullmatch(r"#\d+", item)]
 
 
+def bare_state(state):
+    """A state emoji without U+FE0F VARIATION SELECTOR-16, which titles and
+    arguments may or may not include, so that both forms compare equal."""
+    return state.replace("\ufe0f", "")
+
+
 def parse_title(title):
     """Read a title of the form "WORKTREES: STATE SUMMARY", where STATE is an
     emoji, and "📚 (BASES)" when the work is stacked on other worktrees."""
@@ -113,7 +119,7 @@ def parse_title(title):
     rest = title[head.end(1) + 1:].lstrip() if head else title.lstrip()
     match = re.match(r"(\S+)(?:\s*\(([^)]*)\))?", rest)
     token = match.group(1) if match else ""
-    state = token if all(not c.isascii() and not c.isalnum() for c in token) else ""
+    state = bare_state(token) if all(not c.isascii() and not c.isalnum() for c in token) else ""
     stacked = items(match.group(2) or "") if state == STACKED else []
     return Title(gate.title_worktrees(title), state,
                  [base for base in map(gate.title_worktree, stacked) if base],
@@ -1383,12 +1389,13 @@ def command_wake(args, sessions):
     last turn cannot be read; and those whose folder no longer exists,
     which the desktop app does not deliver messages to. Sessions in the
     states --skip-state names are left out, as are those not in a state
-    --state names, if it names any; when neither is given, paused sessions
-    are left out. With --sender-mode, each session in a higher mode than
-    the sender's is marked as one to lower to the sender's mode first."""
+    --state names, if it names any; when neither is given, sessions in the
+    states STATES_SKIPPED names are left out. With --sender-mode, each
+    session in a higher mode than the sender's is marked as one to lower to
+    the sender's mode first."""
     now = datetime.datetime.now(datetime.timezone.utc)
-    skipped = set(STATES_SKIPPED if args.skip_state is None and args.state is None
-                  else args.skip_state or ())
+    skipped = set(map(bare_state, STATES_SKIPPED) if args.skip_state is None
+                  and args.state is None else args.skip_state or ())
     rows = []
     for session in sessions:
         state = session.parsed.state
@@ -2008,7 +2015,7 @@ def main(argv=None):
             "more than once for more than one"))
 
     def states(sub, option, text, **more):
-        sub.add_argument(option, action="extend", metavar="STATE", help=(
+        sub.add_argument(option, action="extend", metavar="STATE", type=bare_state, help=(
             text + "; name several after it, or give it more than once"), **more)
     command("list", command_list, "one line per session (the default)")
     command("show", command_show, "everything about the sessions that IDs or worktrees name")
@@ -2038,8 +2045,8 @@ def main(argv=None):
         "each session in a higher mode as one to lower to it first"))
     states(wake, "--state", "only sessions in these states", nargs="+")
     states(wake, "--skip-state", "leave out sessions in these states; with neither "
-           "option, paused sessions (⏸️) are left out, and this option with no states "
-           "leaves out none", nargs="*")
+           "option, paused sessions (⏸️) and the relay hub (🛰️) are left out, and this "
+           "option with no states leaves out none", nargs="*")
     search = command("search", command_search, "the sessions, archived ones included, "
                      "in whose messages a regular expression matches")
     search.add_argument("regex", type=regular_expression,

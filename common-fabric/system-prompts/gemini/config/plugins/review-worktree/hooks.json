@@ -1,0 +1,10 @@
+{
+  "review-worktree-footer-links": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "../../../hooks/stop-title-state.py --worktree-links"
+      }
+    ]
+  }
+}

@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+r"""Resolver for review-worktree (`~/.config/review-worktree/resolve`).
+
+Maps a worktree identifier or a topic on the team's topics board (`top/NNNN`)
+to the three NUL-separated UTF-8 fields (`MODE\0DIRECTORY\0COMMAND`) expected
+by `review-worktree` in `contraptions`:
+
+  - `top/NNNN` outputs `MODE="close"`, `DIRECTORY=""`, and `COMMAND="l top/NNNN"`.
+  - A checkout with zero commits ahead of the main branch (or a non-git folder
+    such as `dogfood`) outputs `MODE="keep"`, `DIRECTORY=<path>`, and
+    `COMMAND="l"`.
+  - A checkout with one commit ahead and an open pull request listed in
+    `~/.cache/github-prs.tsv` outputs `MODE="close"`, `DIRECTORY=<path>`, and
+    `COMMAND="c"`.
+  - Any other checkout with commits ahead of the main branch outputs
+    `MODE="close"`, `DIRECTORY=<path>`, and `COMMAND="c --separate"`.
+"""
+
+import fcntl
+import os
+import pwd
+import re
+import subprocess
+import sys
+
+SINGLE_COPIES = {
+    "contraptions": "dev/contraptions",
+    "settings": "dev/settings",
+    "usable-git": "dev/usable-git",
+    "dogfood": "dev/commonfabric/dogfood",
+    "fishfood": "dev/commonfabric/fishfood",
+}
+
+PREFIXED_REPOSITORIES = (
+    ("ℂ", "dev/commonfabric/cfs"),
+    ("ω", "dev/commonfabric/weaver"),
+    ("INFRA", "dev/commonfabric/infra"),
+    ("deno", "dev/denoland"),
+    ("cliffy", "dev/cliffy"),
+)
+
+REPOSITORY_ALIASES = {
+    "c": "cfs",
+    "w": "weaver",
+    "commonfabric-weaver": "weaver",
+    "web": "web-weaver",
+}
+
+KNOWN_COMMONFABRIC_REPOS = frozenset(
+    ("labs", "cfs", "weaver", "infra", "web-weaver", "specs")
+)
+
+SCRUBBED_GIT_VARIABLES = frozenset(
+    (
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_CEILING_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_CONFIG",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_NOSYSTEM",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_DIR",
+        "GIT_GRAFT_FILE",
+        "GIT_IMPLICIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_NAMESPACE",
+        "GIT_NO_REPLACE_OBJECTS",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_PREFIX",
+        "GIT_REPLACE_REF_BASE",
+        "GIT_SHALLOW_FILE",
+        "GIT_WORK_TREE",
+    )
+)
+
+GITHUB_REMOTE_RE = re.compile(
+    r"^(?:[a-z][a-z0-9+.-]*://(?:[^/?#]*@)?github\.com(?::[0-9]+)?/|(?:[^/]*@)?github\.com:)/*([^/?#]+/[^/?#]+)\Z",
+    re.IGNORECASE,
+)
+
+
+class ResolveError(Exception):
+    def __init__(self, message, exit_code=1):
+        super().__init__(message)
+        self.message = message
+        self.exit_code = exit_code
+
+
+def is_ascii_digits(text):
+    return text.isascii() and text.isdigit()
+
+
+def is_base36_code(text):
+    return len(text) in (1, 2) and text.isascii() and text.isalnum()
+
+
+def commonfabric_repositories(directory):
+    on_disk = set()
+    seen_entries = set()
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if entry.name.startswith("."):
+                    continue
+                seen_entries.add(entry.name)
+                if not entry.is_symlink() and os.path.isdir(os.path.join(entry.path, "root")):
+                    on_disk.add(entry.name)
+    except OSError:
+        pass
+    return on_disk | (KNOWN_COMMONFABRIC_REPOS - seen_entries)
+
+
+def resolve_home(home, environ):
+    raw = home if home is not None else (environ.get("HOME") or pwd.getpwuid(os.getuid()).pw_dir)
+    return os.path.abspath(raw)
+
+
+def resolve_target(raw, home):
+    """Returns ('topic', topic) or ('worktree', (target_id, directory_path))."""
+    if not raw or not raw.isprintable() or any(ch.isspace() for ch in raw):
+        raise ResolveError("Invalid worktree identifier.", exit_code=2)
+
+    if raw.startswith("top/"):
+        if not is_ascii_digits(raw[4:]):
+            raise ResolveError("Invalid topic identifier: %s" % raw, exit_code=2)
+        return "topic", raw
+
+    if "/" in raw:
+        raise ResolveError("Invalid worktree identifier: %s" % raw, exit_code=2)
+
+    home_dir = os.path.abspath(home)
+    if raw in SINGLE_COPIES:
+        return "worktree", (raw, os.path.join(home_dir, SINGLE_COPIES[raw]))
+
+    root = None
+    code = None
+    for prefix, rel_parent in PREFIXED_REPOSITORIES:
+        if raw.startswith(prefix):
+            root = os.path.join(home_dir, rel_parent)
+            code = raw[len(prefix) :] or None
+            break
+
+    if root is None:
+        commonfabric = os.path.join(home_dir, "dev", "commonfabric")
+        known_repos = commonfabric_repositories(commonfabric)
+        resolved_bare = REPOSITORY_ALIASES.get(raw, raw)
+        if resolved_bare in known_repos:
+            repo, code = resolved_bare, None
+        elif "-" in raw:
+            prefix, code = raw.rsplit("-", 1)
+            repo = REPOSITORY_ALIASES.get(prefix, prefix)
+            if repo not in known_repos:
+                raise ResolveError("Invalid worktree identifier: %s" % raw, exit_code=2)
+        elif raw[:1] in ("c", "w") and len(raw) in (2, 3):
+            repo, code = REPOSITORY_ALIASES[raw[:1]], raw[1:]
+        else:
+            repo, code = "labs", raw
+        root = os.path.join(commonfabric, repo)
+
+    if code is None:
+        return "worktree", (raw, os.path.join(root, "root"))
+    if not is_base36_code(code):
+        raise ResolveError("Invalid worktree identifier: %s" % raw, exit_code=2)
+    return "worktree", (raw, os.path.join(root, code.upper()))
+
+
+def github_repository_slug(remote_url):
+    trimmed = (remote_url or "").strip().rstrip("/").removesuffix(".git")
+    match = GITHUB_REMOTE_RE.match(trimmed)
+    return match.group(1).lower() if match else None
+
+
+def parse_pull_requests(text):
+    return [
+        (fields[0], fields[1])
+        for fields in (line.rstrip("\r").split("\t") for line in text.split("\n"))
+        if len(fields) == 3
+        and fields[0]
+        and fields[1]
+        and is_ascii_digits(fields[2])
+        and int(fields[2]) > 0
+    ]
+
+
+def read_pull_requests(home):
+    path = os.path.join(home, ".cache", "github-prs.tsv")
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_SH)
+            return parse_pull_requests(handle.read())
+    except FileNotFoundError:
+        return []
+    except UnicodeDecodeError:
+        raise ResolveError("%s: contents are not valid UTF-8" % path, exit_code=1)
+    except OSError as err:
+        raise ResolveError("%s: %s" % (path, err.strerror or err), exit_code=1)
+
+
+def git_environment(base_env, home_dir):
+    env = {
+        key: val
+        for key, val in base_env.items()
+        if key not in SCRUBBED_GIT_VARIABLES
+        and not key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))
+    }
+    env["HOME"] = home_dir
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    return env
+
+
+def run_git(path, args, env):
+    try:
+        proc = subprocess.run(
+            ["/usr/bin/git", "--no-optional-locks", "-C", path] + list(args),
+            cwd="/",
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+        )
+    except OSError as err:
+        raise ResolveError("/usr/bin/git: %s" % (err.strerror or err), exit_code=1)
+    try:
+        stdout = proc.stdout.decode("utf-8").rstrip("\r\n")
+        stderr = proc.stderr.decode("utf-8").rstrip("\r\n")
+    except UnicodeDecodeError:
+        raise ResolveError("/usr/bin/git: output was not valid UTF-8", exit_code=1)
+    return proc.returncode, stdout, stderr
+
+
+def resolve_plan(raw, home=None, env=None, pr_loader=read_pull_requests):
+    """Returns (mode, directory, command) for RAW."""
+    environ = os.environ if env is None else env
+    home_dir = resolve_home(home, environ)
+    kind, value = resolve_target(raw, home_dir)
+    if kind == "topic":
+        return "close", "", "l %s" % value
+
+    target_id, path = value
+    try:
+        if not os.path.isdir(path):
+            raise ResolveError("folder does not exist (%s)" % path, exit_code=1)
+        if not os.path.lexists(os.path.join(path, ".git")):
+            return "keep", path, "l"
+
+        git_env = git_environment(environ, home_dir)
+        rc_top, toplevel, top_err = run_git(path, ["rev-parse", "--show-toplevel"], git_env)
+        if rc_top != 0 or not os.path.exists(toplevel) or not os.path.samefile(toplevel, path):
+            raise ResolveError(
+                top_err or ("not a valid git checkout (%s)" % path),
+                exit_code=1,
+            )
+
+        rc, _, head_err = run_git(
+            path, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], git_env
+        )
+        if rc != 0:
+            if rc == 1 and not head_err:
+                rc_sym, sym_ref, _ = run_git(path, ["symbolic-ref", "--quiet", "HEAD"], git_env)
+                if rc_sym == 0 and sym_ref:
+                    rc_ref, _, _ = run_git(
+                        path, ["show-ref", "--verify", "--quiet", sym_ref], git_env
+                    )
+                    if rc_ref == 1:
+                        return "keep", path, "l"
+            raise ResolveError(
+                head_err or "corrupt HEAD reference",
+                exit_code=1,
+            )
+
+        remote = "origin"
+        remote_url = None
+        for candidate in ("upstream", "origin"):
+            rc, url, _ = run_git(path, ["remote", "get-url", candidate], git_env)
+            if rc == 0:
+                remote = candidate
+                remote_url = url
+                break
+
+        main_branch = environ.get("MAIN") or "main"
+        comparison = "refs/remotes/%s/%s" % (remote, main_branch)
+        rc, count_text, count_err = run_git(
+            path,
+            ["rev-list", "--count", "HEAD", "--not", comparison, "--"],
+            git_env,
+        )
+        if rc != 0:
+            raise ResolveError(
+                count_err or ("git rev-list exited with status %d" % rc),
+                exit_code=1,
+            )
+        try:
+            commit_count = int(count_text)
+        except ValueError:
+            raise ResolveError("unexpected git rev-list count: %s" % count_text, exit_code=1)
+
+        if commit_count == 0:
+            return "keep", path, "l"
+        if commit_count >= 2:
+            return "close", path, "c --separate"
+
+        rc_branch, branch, _ = run_git(
+            path, ["symbolic-ref", "--quiet", "--short", "HEAD"], git_env
+        )
+        repo_slug = github_repository_slug(remote_url)
+        has_pr = (
+            rc_branch == 0
+            and bool(branch and repo_slug)
+            and any(
+                row_branch == branch and row_repo.lower() == repo_slug
+                for row_repo, row_branch in pr_loader(home_dir)
+            )
+        )
+        return "close", path, ("c" if has_pr else "c --separate")
+    except ResolveError as err:
+        raise ResolveError("%s: %s" % (target_id, err.message), exit_code=err.exit_code)
+
+
+def main(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args and args[0] == "--":
+        args = args[1:]
+    if len(args) != 1:
+        sys.stderr.write("usage: resolve [--] TARGET\n")
+        return 2
+    try:
+        mode, directory, command = resolve_plan(args[0])
+    except ResolveError as err:
+        sys.stderr.write("%s\n" % err.message)
+        return err.exit_code
+    sys.stdout.buffer.write(("\0".join((mode, directory, command))).encode("utf-8"))
+    sys.stdout.buffer.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

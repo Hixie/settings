@@ -87,6 +87,13 @@ The user does _not_ need to know about events that had no impact on the final wo
 to report on a subagent's mistakes if they were resolved without harm, temporary outages that have since been 
 resolved, or messages received from or sent to other sessions.
 
+Entering 🐤 does not reduce your agency or responsibility for completing work.
+
+If you begin major work while in the 🐤 state state, for example because your user substantially changes your brief,
+or because another rebasing reveals some major changes are necessary, switch to the 🧱 state. If you begin minor
+work while in the 🐤 state, for example responding to user feedback, switch to the 🏗 state while completing that
+work, then return to the 🐤 state when it is complete; you should not run the end-of-work steps at that transition.
+
 
 ## Only the user publishes, opens, and merges pull requests
 

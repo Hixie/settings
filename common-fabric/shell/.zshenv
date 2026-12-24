@@ -4,6 +4,9 @@ export LOOM_UNGOVERNED=1
 export PRWATCH_GITHUB_APP_ID=5052004
 export PRWATCH_GITHUB_APP_KEY="~/dev/commonfabric/prwatch.pem"
 
+export CF_SERVER=wss://watershed.saga-castor.ts.net
+export CF_KEY_FILE=~/.cf/identity.key
+
 # A read-only GitHub token, kept in the login keychain as the password of the
 # generic item whose service is GH_TOKEN and whose account is $USER. The item
 # lists /usr/bin/security as an application that may read it, so reading it

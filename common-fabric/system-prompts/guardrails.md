@@ -55,6 +55,9 @@ When writing a Python probe to crash a process on purpose, run it with the repos
 example `.python-runtime/cpython-*/bin/python3.12`), not `/usr/bin/python3`, otherwise you will trigger a 
 user-visible crash dialog.
 
+There is no `timeout` command on this system, use `longrun` as described in [harness-specific shell instructions](shell.md)
+instead.
+
 ### zsh
 
 Commands run in zsh, not bash. `~/.zshenv` sets options in the top-level shell that runs each agent command so that 
@@ -102,6 +105,10 @@ free), and stop if fewer than 1,000 remain.
 The `gh` token in this environment (`GH_TOKEN`) is read-only, so do not suggest `gh` commands that need write
 access (e.g. to start workflows). Instead, provide URLs to the relevant GitHub web pages.
 
+### Colima
+
+When running Colima, always shut it down when your work is complete, before reaching 🫖.
+
 ## Waiting
 
 Never poll by running a tool repeatedly, checking the result each time: it costs tokens and is unnecessary.
@@ -113,7 +120,7 @@ the stream https://dashboard.saga-castor.ts.net/events and the path `message.tex
 
 To sleep until something happens on GitHub, such as a deployment including a commit or a pull request merging,
 use `webhook-relay-wait` from the `contraptions` repo (`~/dev/contraptions/webhook-relay-wait`) with the relay
-at `github-webhooks.stage.commonfabric.dev:8081`. Give it a check command whenever the condition might already
+at `github-webhooks.stage.commonfabric.dev:443`. Give it a check command whenever the condition might already
 be true; its README has examples. The check receives each matching event's JSON payload on standard input and
 should decide from it rather than from GitHub's API, which can lag behind its webhooks; it should exit 75 when it
 could not tell because the network failed.

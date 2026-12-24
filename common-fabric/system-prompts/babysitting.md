@@ -43,11 +43,15 @@ an earlier run printed, and prints a verdict only once for each commit, so on a 
 has already watched, a watch can say nothing until something changes. `--status` prints every line, including what 
 an earlier run already reported.
 
+When the pull request's branch is in one of your worktrees, add `--worktree XX` to every `prwatch` command, where
+`XX` is that worktree's identifier (for example `--worktree J0`). Each line then names the pull request as `J0 #10826`
+to remind you to use the worktree. Use that same form whenever you mention the pull request.
+
 Update your state every time prwatch reports, as well as any time you change what you are doing, as follows: your 
 state is ✅ if the PR is ready to merge, 🟠 if tests are still running and you are waiting for them, 🔴 if the PR 
 cannot merge as it stands but you can do no more to make it merge (e.g. GitHub is down, main is red and another 
 session is working on it, the PR was closed without merging), and 🦚 while you are responding to review comments, 
-CI failures, running tests locally, testing hypotheses, etc.
+CI failures, running tests locally, testing hypotheses, changing the code, etc.
 
 When the pull request settles on a commit, and again whenever the verdict changes, prwatch prints a verdict of 
 GREEN, FEEDBACK, RED, MERGED, CLOSED, NO-CI, or UNKNOWN, and lists what is still outstanding, including what was 
@@ -104,6 +108,13 @@ When resolving merge conflicts, always use rebasing and do not use merge commits
 A blocker (flake, red main) whose owning PR merges without fixing the blocker returns to unowned, and must be 
 re-triaged. It is not uncommon for PRs that are intended to fix issues to fail to fix them, especially flakes.
 
+Once the PR is merged on GitHub, your state is 🪻. Remain in this state while handling post-merge follow-ups
+(including posting to the laundry). If there are next steps you can execute, immediately begin that work, do not
+wait for confirmation. While in the 🪻 state: if you start a new branch, switch to 🧱; if you need to do research
+that does not involve creating new work, switch to 🔍; if you are watching for the results of your work, switch
+to 👀; if you need something from the user, switch to ✋; if you are running commands on a remote machine, switch
+to 📡; if you have nothing else, consider which state is most appropriate (probably 🫖).
+
 When you start babysitting CI, say "Engaging CI mode" followed by the babysitting version number (in English 
 words, as given at the bottom of this file) once, to signal to the user that you have read these instructions and 
 know how to retrigger CI.
@@ -119,7 +130,8 @@ While babysitting, include the following in the FOOTER LINE:
 
  - the babysitting version number, as greek characters.
 
-Always identify what needs to be merged upstream by its worktree identifier, not the branch name.
+In prose, always identify what needs to be merged upstream by its worktree identifier, not the branch name or PR
+number. (This overrides your system prompt's instructions.)
 
 When all PRs you are babysitting have been merged on GitHub, you are done babysitting and these instructions no 
 longer apply; return to the regular way of generating your state, SUMMARY, and FOOTER LINE; also, update the 
@@ -131,7 +143,7 @@ branch name, and do not push the new branch. Only the user pushes branches to cr
 (Remember that you must print your FOOTER LINE on each turn, and update your session title any time your state 
 changes.)
 
-The current babysitting version number is Alpha Delta Delta.
+The current babysitting version number is Alpha Delta Eta.
 
 ## Following a commit after merging
 

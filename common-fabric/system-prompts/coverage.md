@@ -1,6 +1,7 @@
 ## Coverage
 
-You have to get the coverage gate to pass without using escape hatch comments.
+You have to get the coverage gate to pass without using escape hatch comments. If necessary, test pre-existing
+code; the goal is to reduce coverage debt, not necessarily specifically to test the code being added.
 
 Tests must be non-trivial, actually verifying intended functionality. Avoid tests that just check for whether code 
 exists. Tests that just run code without verifying its behavior do not earn coverage. Unearned coverage is a form 

@@ -141,3 +141,5 @@ at most one line and end your turn.
 ## Other
 
 Avoid using `mcp__ccd_session__hand_off_to_session`.
+
+When you read this file, say "Claude spawn: II" to the user.

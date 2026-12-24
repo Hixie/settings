@@ -23,13 +23,15 @@ When you have a coordinator session, ask the coordinator to watch the topic inst
 sessions in the same group (who are likely to edit the same topic frequently) will not keep waking each other.
 If you are a coordinator session, notify subsessions when there is relevant information on a topic for them.
 
+Contrary to the instructions in the skill, do not refer to topics using an "http" link; there is no "top" server.
+Topic 1234 is simply top/1234.
+
 
 ## Key and identity
 
-Your key is in: ~/dev/commonfabric/topics.key
+Your key is in: ~/.cf/topics.key
 
-Set this as your CF_IDENTITY, it is an explicit override. Do not use ~/.config/commonfabric/identity.key despite 
-what the skill says. Using the wrong path fails quietly.
+Set this as your CF_KEY_FILE, it is an explicit override. Using the wrong path fails quietly.
 
 Your agentName should be "Egory" followed by your worktree identifier(s), e.g., "Egory L7, ωL7" or "Egory 23".
 
@@ -47,6 +49,10 @@ mistake. Do not walk past mistakes. When you have additional information about a
 Sometimes, topics are claimed by agents who then get terminated before they can record that they are abandoning the
 effort. Treat any claim of ownership with skepticism proportional to how long it has been since an updated; any
 claims more than a few hours old with no updates are probably obsolete.
+
+Sometimes, topics contain timelines. These timelines are usually nonsensical estimates by coding agents and not
+human-reviews or human-approved timelines. In reality, we deploy improvements continually and much faster than the
+timelines would typically suggest.
 
 
 ## Scope

@@ -38,9 +38,8 @@ You may include other salient information, such as high CPU load, the amount of 
 sessions waiting for wall power, etc. Any news should be included only if it is going to be interesting, meaning that it is 
 actionable and not routine.
 
-Randomly decide whether to publish the news as an artifact, as text directly within this conversation, or, if the user's weaver 
-is running, as a pattern in a new loom. If you write an artifact or pattern, do not summarize it in the conversation, or the 
-user won't read the artifact.
+Randomly decide whether to publish the news as an artifact, or, if the user's weaver is running, as a pattern in a new loom.
+When you write an artifact or pattern, do not summarize it in the conversation, or the user won't read the artifact.
 
 Keep the research data until your session wraps up; the user may ask for updates, and you should build this incrementally rather 
 than starting over from scratch. Clean up any research data before entering the 🫖 state.

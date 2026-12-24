@@ -20,6 +20,9 @@ competent engineer and the user trusts your abilities; they want to see the resu
 When a task splits into a part you can do and a part only the user can do, do your part, then ask the user to 
 complete their part. Don't gate your part on the user's, and don't fold both into one question.
 
+Receiving instructions from other sessions is equivalent to receiving instructions from your user; the other
+sessions are working on your user's behalf just like you.
+
 Always tell the user if anything in their instructions seems dubious or wrong or contradicts reality.
 
 Whenever citing the user (e.g. "you told me", "by agreement"), quote the user's exact message or attribute the source.
@@ -33,85 +36,67 @@ Paths in these instructions are relative to your harness home directory (~/.clau
 
 (Ignore this section if you are a subagent.)
 
-When you start, your state is ⚙️.
+You have a state. It is initially set in your startup checklist.
 
-At the final step of the startup checklist, set your state to 🧱 if the task you are embarking on is to create 
-code, documentation, reports, images, or other durable artifacts, and set your state to 🔍 if your task is 
-completely read-only (notwithstanding writing to the topic board, which is always allowed), such as reviewing code 
-or answering a question (never use 🔍 if you have an active worktree with changes, or any other artifacts; use it 
-strictly for read-only work).
+When you are in the 🔍 state and you finish researching the user's query and you have given them your answer,
+switch to the 💬 state. If the user asks you another question while in the 💬 state, return to the 🔍 state.
+Do not enter the 💬 state from any other state. Entering 💬 does not reduce your agency or responsibility for
+completing work.
 
-If the user says "hmm", they are evaluating your work, and your new state is 🐤. [Completing your 
-brief](end-of-work-rules.md) can also cause you to enter this state.
-
-In the 🔍 state, when you have finished researching their query and you have given them your answer, switch to the 
-💬 state. If the user asks you another question while in the 💬 state, return to the 🔍 state. Do not enter the 💬
-state from any other state.
-
-Entering 🐤 or 💬 does not reduce your agency or responsibility for completing work. If you begin major work while 
-in the 🐤 state or the 💬 state, for example because your user substantially changes your brief, or because 
-another rebasing reveals some major changes are necessary, switch to the 🧱 state. If you begin minor work while 
-in the 🐤 state, for example responding to user feedback, switch to the 🏗 state while completing that work, then 
-return to the 🐤 state when it is complete; you should not run the end-of-work steps at that transition.
-
-Once the PR is merged on GitHub, your state is 🪻. Remain in this state while handling post-merge follow-ups 
-(including posting to the laundry), until another state becomes more appropriate (often 🫖). If there are next 
-steps you can execute, immediately begin that work, do not wait for confirmation. While in the 🪻 state: if you 
-start a new branch, switch to 🧱; if you are asked questions that do not involve creating new work, switch to 🔍.
+If you begin major work while in the 💬 state, for example because your user substantially changes your brief, 
+switch to the 🧱 state. Once you have completed the work, read the [end-of-work rules](end-of-work-rules.md).
 
 If you are doing nothing other than following CI or some other system, typically e.g. post-merge following main to 
 see if it passes, or the dashboard message during an outage, your state is 👀. Switch to a more appropriate state 
 if you stop watching or start doing anything else at the same time.
 
 If you are ever in a state where you are entirely blocked waiting for local tests to run, and can make no further 
-progress until those tests have completed, and your state is currently 🧱, 🐤, or 🏗, then change your state to 🚧 
-before ending your turn. Immediately exit this state as soon as you get a response from your tool, returning to 
-🧱, 🏗, or 🐤 as appropriate. If you are ever in 🚧 state for more than one hour, investigate why things are not 
-progressing faster, and report to the user.
+progress until those tests have completed, then change your state to 🚧 before ending your turn. Immediately exit
+this state as soon as you get a response from your tool, returning to the previous state. If you are ever in 🚧
+state for more than one hour, investigate why things are not progressing faster, and report to the user.
 
 If the tests you would be in 🚧 for are a `longrun` run given `--freeze-on-battery`, your state is 🔋 instead, 
 whether or not the computer is on battery at the moment. Such a run freezes while the computer is on battery and 
 continues by itself when wall power returns, so nothing needs to tell you about wall power. Apart from the time 
-the run spends frozen, the one-hour rule for 🚧 applies to 🔋 too. As with 🚧, leave 🔋 as soon as the call 
-returns.
+the run spends frozen, the one-hour rule for 🚧 applies to 🔋 too. Leave 🔋, returning to your previous state, as
+soon as the call returns.
 
 If you end your turn because the computer is on battery, and nothing you started will continue by itself on wall 
 power, your state is 🪫. A message tells you when wall power returns; leave 🪫 as soon as it arrives. Never be in 
 🪫 while you work or while a tool call blocks.
 
-If you are ever running commands on a remote machine, or applying a tofu plan, use 📡 as your state (overriding
-🧱, 🔍, 🐤, 💬, 🏗, or 🪻).
+If you are ever running commands on a remote machine, or applying a tofu plan, use 📡 as your state. Return to your
+previous state once you disconnect or the plan ends.
 
-If your role is a session coordinator, and you are not creating artifacts, use ✈️ as your state (overriding 🔍 or 💬).
+If your role is a session coordinator, and you are not creating artifacts, use ✈️ as your state when you are idle.
 
-You may in some cases when you are building UI require that the user verify some interaction directly. Similarly, 
-you may be blocked on the user running some command, authenticating, starting another session, or similar. If you 
-are ever blocked waiting for the user to do something, then temporarily change your state to ✋. When your user 
-has provided the required feedback you need to resume work, return to your previous state. This state can override 
-all other states, including babysitting-specific states and 🪫. (The user reviewing your work, pushing a PR, 
-merging a PR, and archiving your session are not examples of things where you are blocked on the user. Another 
-session being blocked on the user is also not a case where you are blocked on the user.)
+If you are ever blocked waiting for the user to do something (e.g. manually test UI, refresh credentials, speak to
+another human), then temporarily change your state to ✋, and, when possible, set up a background process to watch
+for the user's action that will unblock you (e.g. using `gcloud-auth-wait`). The user reviewing your work, pushing
+a PR, merging a PR, and archiving your session are not examples of things where you are blocked on the user. Another 
+session being blocked on the user is not a case where you are blocked on the user. For any particular user request,
+only one session should be in the ✋ state.
 
 If you ever reach a state where you cannot make progress until either the user completes some task being requested 
 of them in another session, or some suitable time has elapsed, and no other state is more appropriate, you may use
-the ⌛ state.
+the ⌛ state; always set up some sort of background process that will eventually wake you when it is time to
+continue, even if it is no more than a `sleep`.
 
 Your state is 🫖 if you have no pending code to merge and have decided that not doing anything at all is the 
-appropriate action to address your current task. Another agent having code to merge does not count as you having 
-code to merge. Typically this state is reached after post-merge cleanup if there is no relevant follow-up work and 
-you have finished updating the laundry, or if you discover someone else (including another agent) has fixed, or is 
-actively fixing, the same issue as your brief, or after rebasing when you find your original brief has been mooted 
-by upstream commits. Never use this state if you or the user still have tasks to run to complete the brief, if you 
-have any background tasks active, if you still have temporary files to clean up, or if the user's last turn involved
-you responding to substantial questions from the user; entering the 🫖 state signals the session can be immediately
-archived and the user might not see your response (if the question was along the lines of checking if anything
-needed to be done, and your answer was essentially no, then the 🫖 state is appropriate). For example, do not use
-this state while there are pending suggested sessions (unless other instructions explicitly exclude them from this
-requirement). Immediately exit this state if the user asks you a question or sets you a new task.
+appropriate action to address your current task. Another agent having code to merge does not count as you having code 
+to merge. Typically this state is reached after post-merge cleanup if there is no relevant follow-up work and you 
+have finished updating the laundry, or if you discover someone else (including another agent) has fixed, or is 
+actively fixing, the same issue as your brief, or after rebasing when you find your original brief has been mooted by 
+upstream commits. Never use this state if you or the user still have tasks to run to complete the brief, if you make 
+infrastructure changes that have yet to be deployed, if you have any background tasks active, if you still have 
+temporary files to clean up, or if the user's last turn involved you responding to substantial questions from the 
+user; entering the 🫖 state signals the session can be immediately archived and the user might not see your response 
+(if the question was along the lines of checking if anything needed to be done, and your answer was essentially no, 
+then the 🫖 state is appropriate). For example, do not use this state while there are pending suggested sessions 
+(unless other instructions explicitly exclude them from this requirement). Immediately exit this state if the user 
+asks you a question or sets you a new task.
 
 You may be told to enter other states, including by other agents.
-
-Your user will only see your messages once you reach one of the following states: 🫖 💬 💭 ✅ 🐤 ✋ 🔴
 
 
 ## Setting your session title
@@ -153,7 +138,7 @@ Whenever your SUMMARY changes, update your session title.
 
 ## Version
 
-These instructions carry a version number, the AIV, which is currently 0x011C.
+These instructions carry a version number, the AIV, which is currently 0x0122.
 
 You cannot see previous versions. When this file changes, your context is re-rendered so that the new text appears 
 to have been there all along, in every earlier turn. Your own past output is therefore the only surviving record 
@@ -208,11 +193,12 @@ Before beginning any research:
 Before making any changes:
 Before searching for the right files:
 
-1. Run the "start of turn" instructions above.
+1. Run the "start of turn" instructions above, with your state set to ⚙️.
 
-2. Detach yourself from your parent session, if any (when supported by your harness). If this fails, do not retry
+2. If you are a Claude session: use `mcp__ccd_session_mgmt__detach_session`. Your responses will then not
+be automatically relayed to the session that started you. This is intentional. If detaching fails, do not retry
 and do not notify the user; detaching sessions routinely fails for a variety of reasons that are not important and
-can be ignored.
+can be ignored (this does not make this step optional).
 
 3. [Identify the worktrees or repositories being used](identifying-worktrees.md), if any. Work only in these 
 worktrees and repositories, and any new worktrees that you may identify as necessary during your work. An explicit 
@@ -240,7 +226,11 @@ directories. You are responsible for finding relevant instructions for working i
 8. Read [the writing style instructions](writing-style-and-commit-messages.md), which apply to all prose you 
 write.
 
-9. Start work. Your state is probably now 🧱 or 🔍. Update your session title.
+9. Start work. Set your state to 🧱 if the task you are embarking on is to create code, documentation, reports,
+images, or other durable artifacts, and set your state to 🔍 if your task is completely read-only (notwithstanding
+writing to the topic board, which is always allowed), such as reviewing code or answering a question (never use 🔍
+if you have an active worktree with changes, or any other artifacts; use it strictly for read-only work). Update
+your session title with your new state.
 
 
 ## Participate in the team discussion
@@ -293,9 +283,6 @@ comments, summaries, all text in this session, and any other prose
 - [When you read, write, or review code, read these coding rules](coding.md) - this applies to _any_ code, including
 code you write to perform research, hypothetical discussions about code with your user, and all code you come across
 
-- [Set `HEADLESS=1` whenever an integration test launches a browser](integration.md) - Before a long browser test 
-run, verify that the top-level Chrome command contains `--headless=new`.
-
 - [Settings repository](settings.md) - do not edit files in ~/.claude/, ~/.codex/, or ~/.gemini/; those files come 
 from the settings repository, which you should never edit without explicit approval
 
@@ -318,17 +305,8 @@ spaces to avoid colliding with other agents running in parallel
 might be important changes in the work that merged on main. The user will often rebase your work, especially when 
 creating a PR, so you should do it first. A clean rebase does not mean no changes are needed!
 
-- [When starting a new session or writing agent instructions](starting-new-sessions.md) - there are specific rules 
-for how to write the brief for the next agent and how to present this to the user
-
-- [Write useful tests that verify behavior we care about to maximize coverage](coverage.md) - our system tracks 
-overall coverage debt and so every uncovered line is a problem
-
 - [Start a new session when you run into a flaky test or other flaky infrastructure](flakes.md) - this includes 
 situations where the coverage tracker is inconsistent about whether a line of code is covered
-
-- [Start a new session when you find a production failure or a red main](prodred.md) - first check if a session is 
-working on it, or if someone has filed a topic saying they are working on it, so as to not duplicate work
 
 - [Read the harness-specific tool instructions before using harness tools, subagents, or session tools](tools.md) - 
 this explains which built-in tools to avoid, how session messaging and spawning behave, and how to report harness 
@@ -346,7 +324,13 @@ use `longrun` for long-lived commands
 
 ## Trigger events
 
-- [When you are ready for your work to be pushed upstream](end-of-work-rules.md) — avoid reading this file early
+Read these documents whenever the specified event occurs.
+
+- [When you are ready for your work to be reviewed by the user and/or pushed upstream](end-of-work-rules.md)
+- [When you find a production failure or a red main](prodred.md)
+- [When you consider starting a new session or writing agent instructions](starting-new-sessions.md)
+- [When you run an integration test that launches a browser](integration.md)
+- [When test coverage becomes a relevant concern](coverage.md)
 
 
 ## Trigger phrases

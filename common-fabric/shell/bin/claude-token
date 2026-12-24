@@ -4,38 +4,76 @@
 # Claude desktop app is signed in to. Each token lasts a year.
 #
 #   claude-token login   sign in to the account the desktop app is signed in
-#                        to, and save that account's token
-#   claude-token         print the saved token for that account, or nothing
+#                        to, and save the token claude setup-token prints
+#   claude-token         print the saved token for that account
+#
+# When there is no token to print, claude-token exits with a non-zero status
+# and says why on standard error, except that with no argument it says nothing
+# when the desktop app was never installed.
 #
 # The claude function in .zshrc runs claude with the printed token.
 
 set -eu
+setopt extended_glob pipefail
 
-account=$(plutil -extract lastKnownAccountUuid raw -o - \
-  "$HOME/Library/Application Support/Claude/config.json" 2>/dev/null) || account=
-service=claude-code-oauth-token
+config="$HOME/Library/Application Support/Claude/config.json"
+account=$(plutil -extract lastKnownAccountUuid raw -o - "$config" 2>/dev/null) || account=
+item=(-a "$account" -s claude-code-oauth-token)
 
-case ${1-} in
-  '')
-    [[ -z $account ]] ||
-      security find-generic-password -a "$account" -s "$service" -w 2>/dev/null || true
-    ;;
-  login)
-    if [[ -z $account ]]; then
-      print -u2 "The Claude desktop app is not signed in to an account."
-      exit 1
-    fi
-    print "The desktop app is signed in to account $account."
-    print "Sign in to the same account in the browser."
-    claude setup-token
-    print
-    print "Paste the token printed above. It starts with sk-ant-oat."
-    security add-generic-password -U -a "$account" -s "$service" \
-      -l "Claude Code CLI token" -w
-    print "Saved. claude uses it while the desktop app is signed in to this account."
-    ;;
-  *)
-    print -u2 "usage: claude-token [login]"
-    exit 2
-    ;;
-esac
+if (( $# > 1 )) || [[ ${1-} != (|login) ]]; then
+  print -u2 "usage: claude-token [login]"
+  exit 2
+fi
+
+if [[ -z $account ]]; then
+  [[ -n ${1-} || -e $config ]] && print -u2 "The Claude desktop app is not signed in to an account."
+  exit 1
+fi
+
+if [[ ${1-} == login ]]; then
+  print "The desktop app is signed in to account $account."
+  print "Sign in to the same account in the browser."
+  # On a terminal, claude setup-token draws only the cells that change, so its
+  # output cannot be read back. Writing to a pipe, it prints each screen as
+  # plain lines instead. tee shows them on file descriptor 3, a copy of
+  # standard output, while claude still reads input from the terminal.
+  { output=$(claude setup-token | tee /dev/fd/3) } 3>&1
+  # The token may be coloured with escape sequences and wrapped across lines.
+  # It is sk-ant-oat01- followed by 95 characters.
+  lines=("${(@f)${(S)output//($'\e'\[[0-9;?]#[@-~]|$'\r')/}}")
+  i=${lines[(I)*sk-ant-oat01-*]}
+  token=
+  fragment=
+  (( i == 0 )) || fragment=sk-ant-oat01-${lines[i]##*sk-ant-oat01-}
+  while [[ $fragment =~ '^[[:space:]]*([A-Za-z0-9_-]+)[[:space:]]*$' ]]; do
+    token+=$match[1]
+    fragment=${lines[++i]-}
+  done
+  if [[ ! $token =~ '^sk-ant-oat01-[A-Za-z0-9_-]{95}$' ]]; then
+    print -u2 "claude-token could not find the token in the output of claude setup-token, so it" \
+      "saved nothing. To save it by hand, run: security add-generic-password -U ${item[*]}" \
+      "-l 'Claude Code CLI token' -w"
+    exit 1
+  fi
+  # security -i reads the command from standard input, which keeps the token
+  # out of every process's arguments.
+  print -r -- add-generic-password -U "${(qq)item[@]}" -l "'Claude Code CLI token'" -w "${(qq)token}" |
+    security -i
+  print "Saved the token. claude uses it while the desktop app is signed in to this account."
+  exit
+fi
+
+# security exits with status 44 when the keychain has no such item.
+attributes=$(security find-generic-password "${item[@]}" 2>&1) || {
+  rc=$?
+  (( rc == 44 )) || { print -u2 -r -- "$attributes"; exit $rc }
+  attributes=
+}
+if [[ ! $attributes =~ '"mdat"<timedate>=[^"]*"([0-9]{14})Z' ||
+      $match[1] < $(date -u -v-1y +%Y%m%d%H%M%S) ]]; then
+  print -u2 "No claude command line token was saved in the last year for account $account," \
+    "which the Claude desktop app is signed in to. Run 'claude-token login' in a terminal" \
+    "to save one."
+  exit 1
+fi
+security find-generic-password "${item[@]}" -w

@@ -26,9 +26,14 @@ instead, in the background, from its own directory. Start its brief with "You ar
 its report to `report.md` there. The empty environment keeps it from attaching to this session, and the settings 
 file keeps the desktop app's mods out of it:
 
-    /Users/ianh/dev/contraptions/longrun/longrun.py run 'cd OUT/NAME && env -i HOME="$HOME" PATH="$PATH" \
-      USER="$USER" CLAUDE_CODE_OAUTH_TOKEN="$(~/bin/claude-token)" claude -p \
+    /Users/ianh/dev/contraptions/longrun/longrun.py run 'cd OUT/NAME && token=$(~/bin/claude-token) && \
+      env -i HOME="$HOME" PATH="$PATH" USER="$USER" CLAUDE_CODE_OAUTH_TOKEN="$token" claude -p \
       --settings ~/.claude/cli-settings.json --permission-mode auto "BRIEF"'
+
+`~/bin/claude-token` prints the sign-in token for the account the Claude desktop app is signed in to. When it 
+cannot print a valid token, the command stops before starting claude, and its output says why (it says nothing only 
+where the desktop app was never installed). Pass that on to the user rather than running reviewers with the `Agent` 
+tool.
 
 ## Communicating with other sessions
 
